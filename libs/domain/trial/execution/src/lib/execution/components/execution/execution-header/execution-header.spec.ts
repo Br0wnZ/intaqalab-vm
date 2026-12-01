@@ -1,5 +1,6 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatMenuHarness } from '@angular/material/menu/testing';
+import { APP_ENV } from '@intaqalab/config';
 import { Role } from '@intaqalab/core';
 import { TrialStatus } from '@intaqalab/models';
 import { provideTranslateService } from '@ngx-translate/core';
@@ -32,17 +33,19 @@ describe('ExecutionHeader', () => {
     canModifyPlanning = false,
     canViewModifications = false,
     userRoles = [Role.INTAQALAB_ADMIN],
+    environment = { production: false, apiUrl: 'http://localhost:3000/api' },
   }: {
     statusValue?: TrialStatus;
     canModifyPlanning?: boolean;
     canViewModifications?: boolean;
     userRoles?: readonly Role[];
+    environment?: { production: boolean; apiUrl: string };
   } = {}) => {
     const modifyPlanningSpy = vi.fn();
     const viewModificationsSpy = vi.fn();
 
     const view = await render(ExecutionHeader, {
-      providers: [provideTranslateService()],
+      providers: [provideTranslateService(), { provide: APP_ENV, useValue: environment }],
       inputs: {
         executionData: { ...DEFAULT_EXECUTION_DATA, statusValue },
         shotInfo: DEFAULT_SHOT_INFO,
@@ -256,6 +259,30 @@ describe('ExecutionHeader', () => {
 
     await modifyItems[0].click();
     expect(modifyPlanningSpy).toHaveBeenCalledOnce();
+  });
+
+  it('shows modify planning action in DES environment', async () => {
+    const { loader } = await setup({
+      canModifyPlanning: true,
+      environment: { production: false, apiUrl: 'https://apis.des.inta.es/intaqalab' },
+    });
+
+    const menu = await loader.getHarness(MatMenuHarness.with({ triggerText: /TRIAL_EXECUTION\.ACTIONS/i }));
+    await menu.open();
+
+    expect(await menu.getItems({ text: /TRIAL_EXECUTION\.ACTION_MODIFY_PLANNING/i })).toHaveLength(1);
+  });
+
+  it.each([
+    { name: 'PRE', environment: { production: false, apiUrl: 'https://apis.pre.inta.es/intaqalab' } },
+    { name: 'PROD', environment: { production: true, apiUrl: 'https://apis.inta.es/intaqalab' } },
+  ])('hides modify planning action in $name environment', async ({ environment }) => {
+    const { loader } = await setup({ canModifyPlanning: true, environment });
+
+    const menu = await loader.getHarness(MatMenuHarness.with({ triggerText: /TRIAL_EXECUTION\.ACTIONS/i }));
+    await menu.open();
+
+    expect(await menu.getItems({ text: /TRIAL_EXECUTION\.ACTION_MODIFY_PLANNING/i })).toHaveLength(0);
   });
 
   it('shows view modifications action and emits viewModifications when clicked', async () => {

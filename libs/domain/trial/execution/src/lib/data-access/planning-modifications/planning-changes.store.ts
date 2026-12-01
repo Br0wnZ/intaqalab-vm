@@ -1,4 +1,5 @@
 import { computed, inject } from '@angular/core';
+import { safeResourceValue } from '@intaqalab/utils';
 import { patchState, signalStore, withComputed, withMethods, withProps, withState } from '@ngrx/signals';
 
 import type {
@@ -81,8 +82,9 @@ export const PlanningChangesStore = signalStore(
   withState(initialState),
   withProps(() => ({ _service: inject(PlanningChangesService) })),
   withComputed((store) => {
+    const resource = store._service.resource;
     const localChanges = computed(() => Object.values(store.sectionChanges()).flatMap((changes) => changes ?? []));
-    const remoteChanges = computed(() => store._service.resource.value() ?? []);
+    const remoteChanges = computed(() => safeResourceValue(resource) ?? []);
     const allRemoteChanges = computed(() => {
       const byId = new Map<string, PlanningChange>();
       for (const change of remoteChanges()) byId.set(change.id, change);
@@ -108,9 +110,9 @@ export const PlanningChangesStore = signalStore(
     );
     const isReady = computed(
       () =>
-        store._service.resource.value() !== undefined &&
-        !store._service.resource.isLoading() &&
-        !store._service.resource.error() &&
+        !resource.error() &&
+        resource.hasValue() &&
+        !resource.isLoading() &&
         REQUIRED_PLANNING_SECTIONS.every((section) => store.hydratedSections().includes(section)),
     );
     const hasPendingChanges = computed(() => allRemoteChanges().some((change) => change.status === 'PENDING'));
@@ -142,9 +144,9 @@ export const PlanningChangesStore = signalStore(
     });
     const canEdit = computed(
       () =>
-        store._service.resource.value() !== undefined &&
-        !store._service.resource.isLoading() &&
-        !store._service.resource.error() &&
+        !resource.error() &&
+        resource.hasValue() &&
+        !resource.isLoading() &&
         !hasPendingChanges() &&
         store.savePhase() === 'idle' &&
         !store.isSaving(),
@@ -181,7 +183,12 @@ export const PlanningChangesStore = signalStore(
     };
   }),
   withComputed((store) => ({
-    isLoading: computed(() => !store.isReady() && !store._service.resource.error()),
+    isLoading: computed(
+      () =>
+        store.fireTrialId() !== null &&
+        (store._service.resource.isLoading() ||
+          (!store._service.resource.hasValue() && !store._service.resource.error())),
+    ),
     changesError: computed(() => store._service.resource.error() ?? null),
     validationErrors: computed(() => [
       ...(store.hasUnsupportedChanges()

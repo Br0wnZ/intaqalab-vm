@@ -244,8 +244,12 @@ export function hydrateFromInitialEquipments(
     const tag = TAG_CONFIGS.find((t) => t.id === group.id);
     if (!tag) continue;
 
-    // Group selections by (series + disparos) to create one row per unique combination
-    const rowMap = new Map<string, { fieldValues: Record<string, string>; series: string[]; disparos: string[] }>();
+    // Group complementary equipment by assignment, but preserve repeated equipment fields as separate rows.
+    const rowMap = new Map<
+      string,
+      Array<{ fieldValues: Record<string, string>; series: string[]; disparos: string[] }>
+    >();
+    const rows: Array<{ fieldValues: Record<string, string>; series: string[]; disparos: string[] }> = [];
 
     for (const selection of group.selections) {
       // Find the field that matches this selection's categoryId
@@ -255,19 +259,23 @@ export function hydrateFromInitialEquipments(
 
       if (!field) continue;
 
-      // Create a key based on (series + disparos) for grouping
-      const rowKey = `${(selection.series ?? []).sort().join('|')}:${(selection.disparos ?? []).sort().join('|')}:${selection.magnitude ?? ''}:${selection.channel ?? ''}`;
+      const series = [...(selection.series ?? [])];
+      const disparos = [...(selection.disparos ?? [])];
+      const rowKey = JSON.stringify([
+        [...series].sort(),
+        [...disparos].sort(),
+        selection.magnitude ?? '',
+        selection.channel ?? '',
+      ]);
+      const assignmentRows = rowMap.get(rowKey) ?? [];
+      if (!rowMap.has(rowKey)) rowMap.set(rowKey, assignmentRows);
 
-      if (!rowMap.has(rowKey)) {
-        rowMap.set(rowKey, {
-          fieldValues: {},
-          series: selection.series ?? [],
-          disparos: selection.disparos ?? [],
-        });
+      let rowData = assignmentRows.find((row) => !row.fieldValues[field.key]);
+      if (!rowData) {
+        rowData = { fieldValues: {}, series, disparos };
+        assignmentRows.push(rowData);
+        rows.push(rowData);
       }
-
-      const rowData = rowMap.get(rowKey);
-      if (!rowData) continue;
       rowData.fieldValues[field.key] = selection.itemId;
       if (selection.magnitude) {
         rowData.fieldValues['magnitud'] = selection.magnitude;
@@ -277,20 +285,17 @@ export function hydrateFromInitialEquipments(
       }
     }
 
-    // Convert map to rows array
-    const rows: TagRow[] = Array.from(rowMap.entries()).map((entry, index) => {
-      const [, data] = entry;
-      return {
-        rowId: `row-${index}`,
-        fieldValues: data.fieldValues,
-        series: data.series,
-        disparos: data.disparos,
-      };
-    });
+    // Convert grouped assignment rows to the dialog table representation.
+    const tagRows: TagRow[] = rows.map((data, index) => ({
+      rowId: `row-${index}`,
+      fieldValues: data.fieldValues,
+      series: data.series,
+      disparos: data.disparos,
+    }));
 
     states[group.id] = {
-      rows: rows.length ? rows : [EMPTY_ROW()],
-      nextId: rows.length || 1,
+      rows: tagRows.length ? tagRows : [EMPTY_ROW()],
+      nextId: tagRows.length || 1,
       pageIndex: 0,
     };
   }

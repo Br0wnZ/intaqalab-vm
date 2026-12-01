@@ -9,6 +9,7 @@ export * from './lib/queries/planning-fuse-working-modes.service';
 export * from './lib/queries/planning-loading-zones.service';
 export * from './lib/queries/planning-measures.service';
 export * from './lib/queries/planning-munitions.service';
+export * from './lib/queries/planning-pickets.service';
 export * from './lib/queries/planning-series.service';
 export * from './lib/queries/planning-target-catalogs.service';
 export * from './lib/queries/planning-target-conditions.service';

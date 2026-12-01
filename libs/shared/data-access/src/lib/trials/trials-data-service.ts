@@ -1,5 +1,5 @@
 import { HttpContext, HttpParams, httpResource } from '@angular/common/http';
-import { signal, Service } from '@angular/core';
+import { Service, signal } from '@angular/core';
 import { TOAST_FEEDBACK, injectFireTrialsEndpoint } from '@intaqalab/config';
 import type { FireTrial, PaginatedApiResponse, TrialSearchFilters, UpsertFireTrial } from '@intaqalab/models';
 
@@ -81,6 +81,11 @@ export class TrialsDataService {
 
   search(filters: TrialSearchRequest) {
     this.#searchFilters.set(filters);
+  }
+
+  resetSearch(): void {
+    this.source.set(undefined);
+    this.#searchFilters.set(null);
   }
 
   #getSearchParams(filters: TrialSearchRequest | null): HttpParams | undefined {

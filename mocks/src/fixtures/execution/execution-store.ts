@@ -3,7 +3,14 @@ import type {
   TrialOverpressureInfoResponse,
 } from '../../models/trial-overpressure-info.models';
 import { getFixture } from '../../utils';
+import { getAcceptedChanges } from '../trial-planning/planning-revision';
+import { projectConditions } from '../trial-planning/planning-revision-projectors';
 import { getTrialById, setTrialStatus } from '../trials/trial-transitions-store';
+import {
+  type CalibryCalculation,
+  getCalibryCalculation,
+  invalidateCalibryCalculation,
+} from './calibry-calculation-dispatcher';
 
 const trialOverpressureInfoMap = new Map<string, TrialOverpressureInfoResponse>();
 let overpressureFixturesLoaded = false;
@@ -1330,7 +1337,11 @@ export function setShotManometerPressures(
 export interface ShotJltMao {
   numericFiringTable?: string | null;
   lineOfFireOrientation?: number | null;
-  stakeId?: string | null;
+  lineOfFireOrientationUnit?: string | null;
+  picketId?: number | null;
+  shootingAngleReadOnly?: boolean;
+  lineOfFireOrientationReadOnly?: boolean;
+  fuseGraduationReadOnly?: boolean;
   theoreticalInitialVelocity?: number | null;
   theoreticalInitialVelocityUnit?: string | null;
   plannedImpactDistance?: number | null;
@@ -1356,9 +1367,18 @@ export type ShotJltMaoRequest = ShotJltMao;
 
 export interface ShotJltMaoResponse {
   jltMaoData?: ShotJltMao | null;
+  calibryCalculation?: CalibryCalculation | null;
+  calibryResult?: {
+    picketBearing: number;
+    picketBearingUnit: string;
+    calculatedAngularDifference: number | null;
+    calculatedAngularDifferenceUnit: string | null;
+    actualLineOfFireOrientation: number | null;
+    actualLineOfFireOrientationUnit: string | null;
+  } | null;
 }
 
-export interface JltMaoBulkConfigurationRequest extends Omit<ShotJltMao, 'stakeId'> {
+export interface JltMaoBulkConfigurationRequest extends ShotJltMao {
   assignedShotIds: string[];
 }
 
@@ -1386,6 +1406,7 @@ function getOrCreateShotJltMaoMap(fireTrialId: string): Map<string, ShotJltMaoRe
 }
 
 export function getShotJltMao(fireTrialId: string, seriesId: string, shotId: string): ShotJltMaoResponse {
+  if (!getShotProgress(seriesId, shotId)) throw new Error('SHOT_NOT_FOUND');
   const state = getOrCreateShotJltMaoMap(fireTrialId);
   const key = `${seriesId}|${shotId}`;
   const current = state.get(key);
@@ -1393,10 +1414,118 @@ export function getShotJltMao(fireTrialId: string, seriesId: string, shotId: str
   if (!current) {
     const initial = cloneShotJltMaoState(defaultShotJltMaoState());
     state.set(key, initial);
-    return cloneShotJltMaoState(initial);
+    return resolveShotJltMao(fireTrialId, seriesId, shotId, initial);
   }
 
-  return cloneShotJltMaoState(current);
+  return resolveShotJltMao(fireTrialId, seriesId, shotId, current);
+}
+
+function resolveShotJltMao(
+  fireTrialId: string,
+  seriesId: string,
+  shotId: string,
+  current: ShotJltMaoResponse,
+): ShotJltMaoResponse {
+  const response = cloneShotJltMaoState(current);
+  const data = response.jltMaoData ?? {};
+  data.picketId = data.picketId ?? 21250;
+  const conditions = projectConditions(
+    getFixture<{
+      units?: Record<string, string>;
+      series: {
+        seriesId: string;
+        shots: {
+          shotId: string;
+          orientation?: number | null;
+          orientationUnit?: string;
+          angle?: number | null;
+          angleUnit?: string;
+        }[];
+      }[];
+    }>('fixtures/trial-planning', 'shooting-conditions-fixture.json'),
+    getAcceptedChanges(fireTrialId, 'SHOT_CONDITIONS'),
+  );
+  const planned = conditions.series
+    .find((series) => series.seriesId === seriesId)
+    ?.shots.find((shot) => shot.shotId === shotId);
+  data.lineOfFireOrientationReadOnly =
+    (data.lineOfFireOrientation === null || data.lineOfFireOrientation === undefined) &&
+    planned?.orientation !== null &&
+    planned?.orientation !== undefined;
+  if (data.lineOfFireOrientationReadOnly) {
+    data.lineOfFireOrientation = planned?.orientation;
+    data.lineOfFireOrientationUnit = planned?.orientationUnit ?? conditions.units?.['orientation'] ?? 'MILS';
+  }
+  data.shootingAngleReadOnly =
+    (data.shootingAngle === null || data.shootingAngle === undefined) &&
+    planned?.angle !== null &&
+    planned?.angle !== undefined;
+  if (data.shootingAngleReadOnly) {
+    data.shootingAngle = planned?.angle;
+    data.shootingAngleUnit = planned?.angleUnit ?? conditions.units?.['angle'] ?? 'MILS';
+  }
+  const fuse = getShotMunition(fireTrialId, seriesId, shotId).munitionData?.find(
+    (component) =>
+      component.identificationData?.fuseGraduation !== null &&
+      component.identificationData?.fuseGraduation !== undefined,
+  )?.identificationData;
+  data.fuseGraduationReadOnly =
+    (data.fuseGraduation === null || data.fuseGraduation === undefined) &&
+    fuse?.fuseGraduation !== null &&
+    fuse?.fuseGraduation !== undefined;
+  if (data.fuseGraduationReadOnly) {
+    data.fuseGraduation = fuse?.fuseGraduation;
+    data.fuseGraduationUnit = fuse?.fuseGraduationUnit ?? 'S';
+  }
+  response.jltMaoData = data;
+  response.calibryCalculation = getCalibryCalculation(
+    fireTrialId,
+    {
+      status: 'UP_TO_DATE',
+      calculatedAt: null,
+      error: null,
+    },
+    'CET_MAO',
+  );
+  response.calibryResult = null;
+  if (response.calibryCalculation.status === 'UP_TO_DATE') {
+    const bearing = 3054.652735081932;
+    const toMils = (value: number, unit: string | null | undefined) =>
+      unit === 'DEGREES' ? value * (6400 / 360) : unit === 'RAD' ? value * (3200 / Math.PI) : value;
+    const olt = data.lineOfFireOrientation;
+    const difference = data.angularDifference;
+    const hasOlt = olt !== null && olt !== undefined;
+    const hasDifference = difference !== null && difference !== undefined;
+    response.calibryResult = {
+      picketBearing: bearing,
+      picketBearingUnit: 'MILS',
+      calculatedAngularDifference: hasOlt ? toMils(olt, data.lineOfFireOrientationUnit) - bearing : null,
+      calculatedAngularDifferenceUnit: hasOlt ? 'MILS' : null,
+      actualLineOfFireOrientation:
+        !hasOlt && hasDifference ? bearing + toMils(difference, data.angularDifferenceUnit) : null,
+      actualLineOfFireOrientationUnit: !hasOlt && hasDifference ? 'MILS' : null,
+    };
+  }
+  return response;
+}
+
+function validateJltMaoWrite(payload: ShotJltMaoRequest, current: ShotJltMao | null | undefined): void {
+  for (const [field, flag] of [
+    ['shootingAngle', 'shootingAngleReadOnly'],
+    ['lineOfFireOrientation', 'lineOfFireOrientationReadOnly'],
+    ['fuseGraduation', 'fuseGraduationReadOnly'],
+  ] as const) {
+    if (flag in payload) throw new Error('READ_ONLY_JLT_MAO_FLAG');
+    if (current?.[flag] && (field in payload || `${field}Unit` in payload)) {
+      throw new Error('READ_ONLY_JLT_MAO_FIELD');
+    }
+  }
+  if (
+    'stakeId' in payload ||
+    (payload.picketId !== null && payload.picketId !== undefined && !Number.isInteger(payload.picketId))
+  ) {
+    throw new Error('INVALID_PICKET_ID');
+  }
 }
 
 export function setShotJltMao(
@@ -1410,18 +1539,20 @@ export function setShotJltMao(
     throw new Error('SHOT_NOT_FOUND');
   }
 
-  if (shotProgress.status !== 'ACTIVE' && shotProgress.status !== 'FIRED') {
+  if (!['PENDING', 'ACTIVE', 'FIRED'].includes(shotProgress.status)) {
     throw new Error('SHOT_NOT_EDITABLE');
   }
 
   const state = getOrCreateShotJltMaoMap(fireTrialId);
   const key = `${seriesId}|${shotId}`;
+  validateJltMaoWrite(payload, getShotJltMao(fireTrialId, seriesId, shotId).jltMaoData);
   const updated: ShotJltMaoResponse = {
-    jltMaoData: structuredClone(payload),
+    jltMaoData: { ...(state.get(key) ?? defaultShotJltMaoState()).jltMaoData, ...structuredClone(payload) },
   };
 
   state.set(key, updated);
-  return cloneShotJltMaoState(updated);
+  invalidateCalibryCalculation(fireTrialId, 'CET_MAO');
+  return getShotJltMao(fireTrialId, seriesId, shotId);
 }
 
 export function applyJltMaoBulkConfiguration(
@@ -1431,6 +1562,9 @@ export function applyJltMaoBulkConfiguration(
   const { assignedShotIds, ...updates } = payload;
   const applicableFields: Array<keyof ShotJltMao> = [
     'numericFiringTable',
+    'picketId',
+    'lineOfFireOrientation',
+    'angularDifference',
     'theoreticalInitialVelocity',
     'plannedImpactDistance',
     'tabularDrift',
@@ -1442,6 +1576,7 @@ export function applyJltMaoBulkConfiguration(
     'observations',
   ];
   const unitPairs: Array<[keyof ShotJltMao, keyof ShotJltMao]> = [
+    ['lineOfFireOrientation', 'lineOfFireOrientationUnit'],
     ['theoreticalInitialVelocity', 'theoreticalInitialVelocityUnit'],
     ['plannedImpactDistance', 'plannedImpactDistanceUnit'],
     ['tabularDrift', 'tabularDriftUnit'],
@@ -1476,10 +1611,22 @@ export function applyJltMaoBulkConfiguration(
   });
 
   const state = getOrCreateShotJltMaoMap(fireTrialId);
+  // Validate every destination before mutating any shot.
+  for (const target of targets) {
+    validateJltMaoWrite(updates, getShotJltMao(fireTrialId, target.seriesId, target.shotId).jltMaoData);
+  }
   for (const target of targets) {
     const key = `${target.seriesId}|${target.shotId}`;
     const current = state.get(key) ?? defaultShotJltMaoState();
     const updatedData: ShotJltMao = { ...current.jltMaoData, ...updates };
+    if (updates.lineOfFireOrientation !== undefined) {
+      updatedData.lineOfFireOrientationUnit =
+        updates.lineOfFireOrientation === null ? null : (updates.lineOfFireOrientationUnit ?? 'MILS');
+    }
+    if (updates.angularDifference !== undefined) {
+      updatedData.angularDifferenceUnit =
+        updates.angularDifference === null ? null : (updates.angularDifferenceUnit ?? 'MILS');
+    }
 
     if (updates.theoreticalInitialVelocity !== undefined) {
       updatedData.theoreticalInitialVelocityUnit =
@@ -1514,6 +1661,7 @@ export function applyJltMaoBulkConfiguration(
     state.set(key, { jltMaoData: updatedData });
   }
 
+  invalidateCalibryCalculation(fireTrialId, 'CET_MAO');
   return { updatedShotIds: [...assignedShotIds] };
 }
 

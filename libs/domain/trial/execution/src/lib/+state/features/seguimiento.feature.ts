@@ -1,20 +1,29 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject } from '@angular/core';
 import { patchState, signalStoreFeature, withComputed, withMethods, withState } from '@ngrx/signals';
 
 import { CalibryCalculationService } from '../../data-access/execution/analytics/calibry-calculation.service';
 import { ExecutionStateService } from '../../data-access/execution/state/execution-state.service';
-import type { CalibryCalculation, ShotMeasurementsResponse } from '../../execution/models';
+import type {
+  CalibryCalculationRequestState,
+  CalibryProcedure,
+  CalibryProcedureCalculation,
+  ShotMeasurementsResponse,
+} from '../../execution/models';
 import type { SeguimientoState, SeguimientoTab } from '../execution-state.models';
 
 interface SeguimientoSlice {
   seguimiento: SeguimientoState;
-  isRecalculatingCalibry: boolean;
-  calibryCalculationError: string | null;
+  calibryRequests: Record<CalibryProcedure, CalibryCalculationRequestState>;
+  maoCalibryRevision: number;
 }
 
 const initialState: SeguimientoSlice = {
-  isRecalculatingCalibry: false,
-  calibryCalculationError: null,
+  calibryRequests: {
+    CET_SEG_VEL: { fireTrialId: null, isRecalculating: false, calculation: null, error: null },
+    CET_MAO: { fireTrialId: null, isRecalculating: false, calculation: null, error: null },
+  },
+  maoCalibryRevision: 0,
   seguimiento: {
     activeTab: 'p-manom' as SeguimientoTab,
     presionVelocidadUnit: 'MPa',
@@ -122,7 +131,9 @@ const initialState: SeguimientoSlice = {
 export function withSeguimiento() {
   return signalStoreFeature(
     withState(initialState),
-    withComputed((_, service = inject(ExecutionStateService)) => ({
+    withComputed((store, service = inject(ExecutionStateService)) => ({
+      isRecalculatingCalibry: computed(() => store.calibryRequests().CET_SEG_VEL.isRecalculating),
+      calibryCalculationError: computed(() => store.calibryRequests().CET_SEG_VEL.error),
       shotMeasurements: computed((): ShotMeasurementsResponse | null => {
         const resource = service.shotMeasurementsResource;
         return resource.hasValue() ? resource.value() : null;
@@ -155,20 +166,60 @@ export function withSeguimiento() {
         reloadShotMeasurements(): void {
           executionStateService.reloadShotMeasurements();
         },
-        async recalculateCalibryCalculation(fireTrialId: string): Promise<CalibryCalculation | null> {
-          if (store.isRecalculatingCalibry()) return null;
-          patchState(store, { isRecalculatingCalibry: true, calibryCalculationError: null });
+        async recalculateCalibryCalculation(
+          fireTrialId: string,
+          procedure: CalibryProcedure,
+        ): Promise<CalibryProcedureCalculation | null> {
+          const current = store.calibryRequests()[procedure];
+          if (current.isRecalculating && current.fireTrialId === fireTrialId) return null;
+          const request: CalibryCalculationRequestState = {
+            fireTrialId,
+            isRecalculating: true,
+            calculation: null,
+            error: null,
+          };
+          patchState(store, (state) => ({
+            calibryRequests: { ...state.calibryRequests, [procedure]: request },
+          }));
           try {
-            const calculation = await calibryCalculationService.recalculateCalibryCalculation(fireTrialId);
-            executionStateService.reloadShotMeasurements();
+            const calculation = await calibryCalculationService.recalculateCalibryCalculation(fireTrialId, procedure);
+            if (store.calibryRequests()[procedure] !== request) return null;
+            patchState(store, (state) => ({
+              calibryRequests: {
+                ...state.calibryRequests,
+                [procedure]: {
+                  ...request,
+                  isRecalculating: false,
+                  calculation,
+                  error:
+                    calculation.status === 'ERROR'
+                      ? (calculation.error?.message ?? 'Calibry calculation failed')
+                      : null,
+                },
+              },
+              maoCalibryRevision:
+                procedure === 'CET_MAO' && calculation.status === 'UP_TO_DATE'
+                  ? state.maoCalibryRevision + 1
+                  : state.maoCalibryRevision,
+            }));
+            if (procedure === 'CET_SEG_VEL') executionStateService.reloadShotMeasurements();
             return calculation;
           } catch (error) {
-            patchState(store, {
-              calibryCalculationError: error instanceof Error ? error.message : 'Calibry calculation failed',
-            });
+            if (store.calibryRequests()[procedure] !== request) return null;
+            patchState(store, (state) => ({
+              calibryRequests: {
+                ...state.calibryRequests,
+                [procedure]: {
+                  ...request,
+                  isRecalculating: false,
+                  error:
+                    error instanceof HttpErrorResponse || error instanceof Error
+                      ? error.message
+                      : 'Calibry calculation failed',
+                },
+              },
+            }));
             return null;
-          } finally {
-            patchState(store, { isRecalculatingCalibry: false });
           }
         },
       }),

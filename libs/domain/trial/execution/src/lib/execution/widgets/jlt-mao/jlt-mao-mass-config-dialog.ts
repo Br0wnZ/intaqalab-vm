@@ -1,4 +1,4 @@
-import { Component, ViewEncapsulation, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
+import { Component, ViewEncapsulation, computed, inject, linkedSignal, signal } from '@angular/core';
 import { FormField, FormRoot, disabled, form } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
@@ -6,26 +6,29 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { AngleUnitEnum, MEASURE_UNIT_LABELS } from '@intaqalab/models';
 import { InputSelect, InputSelectInput, IntaIconComponent } from '@intaqalab/ui';
 import { LocaleDecimalInputDirective } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
 
-import { ExecutionStore } from '../../../+state/execution.store';
-import { ShotJltMaoService } from '../../../data-access';
+import { jltMaoAngleUnit } from '../../../data-access/execution/shot/shot-jlt-mao.mapper';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
-import type { ShotJltMao } from '../../models/shot-jlt-mao.models';
+import type { ShotJltMao, ShotJltMaoResponse } from '../../models/shot-jlt-mao.models';
+import {
+  JltMaoAngleUnitEnum as AngleUnitEnum,
+  JLT_MAO_ANGLE_UNIT_LABELS as MEASURE_UNIT_LABELS,
+} from '../../models/shot-jlt-mao.models';
 import type { JltMaoMassConfigFields, JltMaoMassConfigInputField } from './jlt-mao-mass-config.mapper';
 import { canApplyJltMaoMassConfig } from './jlt-mao-mass-config.mapper';
 
 type InputFieldValue = JltMaoMassConfigInputField;
 
 export interface JltMaoMassConfigDialogData {
+  backendShots?: Record<string, ShotJltMaoResponse[]>;
   serieOptions: { value: string; label: string }[];
-  planningConditionsReady: boolean;
-  planningConfigurationsReady: boolean;
-  seriesConfigurations: { seriesId: string; signature: string | null }[];
-  seriesOrientations: {
+  planningConditionsReady?: boolean;
+  planningConfigurationsReady?: boolean;
+  seriesConfigurations?: { seriesId: string; signature: string | null }[];
+  seriesOrientations?: {
     seriesId: string;
     orientations: (number | null)[];
     sourceOrientations?: { value: number | null; unit: AngleUnitEnum }[];
@@ -43,8 +46,8 @@ export interface JltMaoMassConfigDialogData {
   }[];
   fireTrialId?: string | null;
   shotIdsBySeries?: Record<string, string[]>;
-  piquetaOptions: { value: string; label: string; x: number; y: number }[];
-  piecePosition: { x: number | null; y: number | null };
+  piquetaOptions: { value: string; label: string; x?: number; y?: number }[];
+  piecePosition?: { x: number | null; y: number | null };
   currentPiqueta: string | null;
   currentTtn?: string | null;
   current: JltMaoMassConfigFields;
@@ -54,6 +57,7 @@ export interface JltMaoMassConfigDialogResult {
   action: 'apply' | 'cancel';
   series?: string[];
   ttn?: string | null;
+  picketId?: number | null;
   velocidadInicial?: InputFieldValue;
   distanciaPique?: InputFieldValue;
   derivaTabular?: InputFieldValue;
@@ -66,6 +70,7 @@ export interface JltMaoMassConfigDialogResult {
   orientation?: {
     seriesIds: string[];
     lineOfFireOrientation: number;
+    lineOfFireOrientationUnit?: AngleUnitEnum;
   };
 }
 
@@ -73,8 +78,6 @@ interface MassConfigForm {
   series: string[];
   piqueta: string | null;
 }
-
-type SeriesOrientationStatus = 'missing' | 'planned' | 'inconsistent' | 'unavailable';
 
 @Component({
   selector: 'inta-jlt-mao-mass-config-dialog',
@@ -175,9 +178,9 @@ type SeriesOrientationStatus = 'missing' | 'planned' | 'inconsistent' | 'unavail
 
           <ui-input-select
             [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DIFERENCIA_ANGULAR_LABEL' | translate"
-            [opciones]="ooOptions"
+            [opciones]="angleOptions"
             [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DIFERENCIA_ANGULAR_PLACEHOLDER' | translate"
-            [value]="diferenciaAngularField()"
+            [value]="angularDifferenceDisplayField()"
             [readOnly]="angularDifferenceReadOnly()"
             [variant]="angularDifferenceReadOnly() ? 'computed' : 'default'"
             (valueChange)="diferenciaAngularField.set($event)"
@@ -222,7 +225,7 @@ type SeriesOrientationStatus = 'missing' | 'planned' | 'inconsistent' | 'unavail
           <!-- Deriva tabular -->
           <ui-input-select
             [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DERIVA_TABULAR_LABEL' | translate"
-            [opciones]="ooOptions"
+            [opciones]="angleOptions"
             [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DERIVA_TABULAR_PLACEHOLDER' | translate"
             [value]="derivaTabularField()"
             (valueChange)="derivaTabularField.set($event)"
@@ -240,7 +243,7 @@ type SeriesOrientationStatus = 'missing' | 'planned' | 'inconsistent' | 'unavail
           <!-- Ángulo tiro -->
           <ui-input-select
             [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ANGULO_TIRO_LABEL' | translate"
-            [opciones]="ooOptions"
+            [opciones]="angleOptions"
             [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ANGULO_TIRO_PLACEHOLDER' | translate"
             [value]="anguloTiroDisplayField()"
             [readOnly]="anguloTiroReadOnly()"
@@ -297,20 +300,6 @@ type SeriesOrientationStatus = 'missing' | 'planned' | 'inconsistent' | 'unavail
 export class JltMaoMassConfigDialog {
   readonly #dialogRef = inject<MatDialogRef<JltMaoMassConfigDialog, JltMaoMassConfigDialogResult>>(MatDialogRef);
   protected readonly data = inject<JltMaoMassConfigDialogData>(MAT_DIALOG_DATA);
-  readonly #shotJltMaoService = inject(ShotJltMaoService, { optional: true });
-  readonly #store = inject(ExecutionStore, { optional: true });
-
-  #lastLoadedSeriesId: string | null = null;
-  #loadExecutionTicket = 0;
-
-  constructor() {
-    effect(() => {
-      const selectedSeries = this.formModel().series;
-      untracked(() => {
-        void this.#handleSeriesSelectionChange(selectedSeries);
-      });
-    });
-  }
 
   // ── Unit options ──────────────────────────────────────────────────────────
   protected readonly metersOptions = [{ value: 'm', label: 'm' }];
@@ -330,7 +319,7 @@ export class JltMaoMassConfigDialog {
   protected readonly massForm = form(
     this.formModel,
     (path) => {
-      disabled(path.piqueta, () => !this.needsManualOrientation() || this.hasManualOlt());
+      disabled(path.piqueta, () => this.piquetaReadOnly());
     },
     {
       submission: {
@@ -343,6 +332,8 @@ export class JltMaoMassConfigDialog {
 
   protected readonly oltField = signal<InputFieldValue>(null);
 
+  /* Legacy Planning-derived controls and local calculations retained for reference.
+     Backend flags across ALL target shots now govern bulk permissions.
   protected readonly serieSelectOptions = computed(() =>
     this.data.serieOptions.map((option) => ({
       ...option,
@@ -435,7 +426,6 @@ export class JltMaoMassConfigDialog {
   });
 
   protected readonly plannedRange = computed<number | null>(() => {
-    const selectedSeries = this.formModel().series;
     if (selectedSeries.length === 0) return null;
     const values = new Set<number>();
     for (const seriesId of selectedSeries) {
@@ -577,9 +567,107 @@ export class JltMaoMassConfigDialog {
         ))
     );
   });
+  */
+
+  protected readonly selectedShots = computed(() =>
+    this.formModel().series.flatMap((id) => this.data.backendShots?.[id] ?? []),
+  );
+  protected readonly serieSelectOptions = computed(() =>
+    this.data.serieOptions.map((option) => ({
+      ...option,
+      disabled: !this.data.backendShots?.[option.value]?.length,
+    })),
+  );
+  protected readonly selectedSeriesStatuses = computed(() => this.formModel().series);
+  protected readonly planningConditionsReady = computed(() => true);
+  protected readonly planningConfigurationsReady = computed(() => true);
+  protected readonly hasIncompatibleSeriesConfigurations = computed(() => false);
+  protected readonly hasInconsistentOrientation = computed(() => false);
+  protected readonly hasUnavailableOrientationData = computed(() => false);
+  protected readonly piquetaReadOnly = computed(() =>
+    this.selectedShots().some((shot) => shot.jltMaoData?.lineOfFireOrientationReadOnly),
+  );
+  protected readonly needsManualOrientation = computed(() => !this.piquetaReadOnly());
+  protected readonly manualOrientationSeriesIds = computed(() => this.formModel().series);
+  protected readonly oltReadOnly = this.piquetaReadOnly;
+  protected readonly angularDifferenceReadOnly = this.piquetaReadOnly;
+  protected readonly angularDifferenceDisplayField = computed(() => {
+    if (!this.angularDifferenceReadOnly()) return this.diferenciaAngularField();
+    const values = this.selectedShots().map((shot) => shot.calibryResult?.calculatedAngularDifference ?? null);
+    return this.#numToField(
+      values.every((value) => value === values[0]) ? (values[0] ?? null) : null,
+      AngleUnitEnum.MILS,
+    );
+  });
+  protected readonly anguloTiroReadOnly = computed(() =>
+    this.selectedShots().some((shot) => shot.jltMaoData?.shootingAngleReadOnly),
+  );
+  protected readonly graduacionEspoletaReadOnly = computed(() =>
+    this.selectedShots().some((shot) => shot.jltMaoData?.fuseGraduationReadOnly),
+  );
+  protected readonly distanciaPiqueReadOnly = computed(() => false);
+  protected readonly alturaFuncionamientoReadOnly = computed(() => false);
+  protected readonly plannedRange = computed(() => null);
+  protected readonly plannedShootingAngle = computed(() => null);
+  protected readonly plannedFuseGraduation = computed(() => null);
+  protected readonly plannedFunctioningHeight = computed(() => null);
+  protected readonly oltDisplayUnit = linkedSignal(
+    () => this.selectedShots()[0]?.jltMaoData?.lineOfFireOrientationUnit ?? AngleUnitEnum.MILS,
+  );
+  protected readonly calculatedOlt = computed(() => this.#parseNumber(this.oltField()));
+  protected readonly oltDisplayField = computed(() =>
+    this.oltReadOnly()
+      ? this.#commonField('lineOfFireOrientation', 'lineOfFireOrientationUnit')
+      : this.#numToField(this.#parseNumber(this.oltField()), this.oltDisplayUnit()),
+  );
+  protected readonly distanciaPiqueDisplayField = computed(() => this.distanciaPiqueField());
+  protected readonly alturaFuncionamientoDisplayField = computed(() => this.alturaFuncionamientoField());
+  protected readonly anguloTiroDisplayField = computed(() =>
+    this.anguloTiroReadOnly() ? this.#commonField('shootingAngle', 'shootingAngleUnit') : this.anguloTiroField(),
+  );
+  protected readonly graduacionEspoletaDisplayField = computed(() =>
+    this.graduacionEspoletaReadOnly()
+      ? this.#commonField('fuseGraduation', 'fuseGraduationUnit')
+      : this.graduacionEspoletaField(),
+  );
+  protected readonly canApply = computed(() => {
+    const ids = this.formModel().series;
+    if (!ids.length || ids.some((id) => !this.data.backendShots?.[id]?.length)) return false;
+    return (
+      this.ttnField() !== null ||
+      (!this.piquetaReadOnly() && (this.formModel().piqueta !== null || this.#parseNumber(this.oltField()) !== null)) ||
+      canApplyJltMaoMassConfig(
+        {
+          velocidadInicial: this.velocidadInicialField(),
+          distanciaPique: this.distanciaPiqueField(),
+          derivaTabular: this.derivaTabularField(),
+          tiempoVuelo: this.tiempoVueloField(),
+          diferenciaAngular: this.angularDifferenceReadOnly() ? null : this.diferenciaAngularField(),
+          anguloTiro: this.anguloTiroReadOnly() ? null : this.anguloTiroField(),
+          graduacionEspoleta: this.graduacionEspoletaReadOnly() ? null : this.graduacionEspoletaField(),
+          alturaFuncionamiento: this.alturaFuncionamientoField(),
+          distanciaFuncionamiento: this.distanciaFuncionamientoField(),
+        },
+        this.data.current,
+      )
+    );
+  });
+
+  #commonField(
+    field: 'lineOfFireOrientation' | 'shootingAngle' | 'fuseGraduation',
+    unit: 'lineOfFireOrientationUnit' | 'shootingAngleUnit' | 'fuseGraduationUnit',
+  ): InputFieldValue {
+    const shots = this.selectedShots();
+    const first = shots[0]?.jltMaoData;
+    return shots.every(
+      (shot) => shot.jltMaoData?.[field] === first?.[field] && shot.jltMaoData?.[unit] === first?.[unit],
+    )
+      ? this.#numToField(first?.[field] ?? null, first?.[unit] ?? AngleUnitEnum.MILS)
+      : null;
+  }
 
   // ── TTN signal (pre-filled from store or data, editable) ─────────────────
-  protected readonly ttnField = signal<string | null>(this.data.currentTtn ?? this.#store?.jltMao?.()?.ttn ?? null);
+  protected readonly ttnField = signal<string | null>(null);
 
   // ── Numeric field signals (pre-filled from current values) ────────────────
   protected readonly velocidadInicialField = signal<InputFieldValue>(this.data.current.velocidadInicial);
@@ -599,21 +687,25 @@ export class JltMaoMassConfigDialog {
     this.#dialogRef.close({
       action: 'apply',
       series,
-      ttn: this.ttnField(),
+      ...(this.ttnField() !== null ? { ttn: this.ttnField() } : {}),
+      ...(!this.piquetaReadOnly() && this.formModel().piqueta !== null
+        ? { picketId: Number(this.formModel().piqueta) }
+        : {}),
       velocidadInicial: this.velocidadInicialField(),
-      distanciaPique: this.effectiveDistanciaPique(),
+      distanciaPique: this.distanciaPiqueField(),
       derivaTabular: this.derivaTabularField(),
       tiempoVuelo: this.tiempoVueloField(),
-      diferenciaAngular: this.diferenciaAngularField(),
-      anguloTiro: this.effectiveShootingAngle(),
-      graduacionEspoleta: this.effectiveFuseGraduation(),
-      alturaFuncionamiento: this.effectiveAlturaFuncionamiento(),
+      diferenciaAngular: this.angularDifferenceReadOnly() ? undefined : this.diferenciaAngularField(),
+      anguloTiro: this.anguloTiroReadOnly() ? undefined : this.anguloTiroField(),
+      graduacionEspoleta: this.graduacionEspoletaReadOnly() ? undefined : this.graduacionEspoletaField(),
+      alturaFuncionamiento: this.alturaFuncionamientoField(),
       distanciaFuncionamiento: this.distanciaFuncionamientoField(),
       ...(this.needsManualOrientation() && lineOfFireOrientation !== null
         ? {
             orientation: {
               seriesIds: this.manualOrientationSeriesIds(),
               lineOfFireOrientation,
+              lineOfFireOrientationUnit: this.oltDisplayUnit(),
             },
           }
         : {}),
@@ -652,19 +744,19 @@ export class JltMaoMassConfigDialog {
   onOltChanged(olt: InputFieldValue): void {
     const currentUnit = this.oltDisplayUnit();
     if (olt && olt.unit !== currentUnit) {
-      this.oltDisplayUnit.set(olt.unit as AngleUnitEnum);
+      this.oltDisplayUnit.set(jltMaoAngleUnit(olt.unit));
       return;
     }
     if (this.oltReadOnly()) return;
 
-    const value = this.#parseNumber(olt);
-    this.oltField.set(value === null ? null : this.#numToField(this.#angleToMils(value, currentUnit)));
+    this.oltField.set(olt);
   }
 
   #numToField(value: number | null, unit: string = AngleUnitEnum.MILS): InputFieldValue {
     return value === null ? null : { value: String(value), unit };
   }
 
+  /* Legacy Planning selection gates no longer apply to backend-owned W15 fields.
   #canSelectSeries(seriesId: string): boolean {
     const selectedSeries = this.formModel().series;
     if (selectedSeries.includes(seriesId)) return true;
@@ -691,6 +783,7 @@ export class JltMaoMassConfigDialog {
     }
     return 'planned';
   }
+  */
 
   #parseNumber(field: InputFieldValue): number | null {
     if (field?.value === null || field?.value === undefined || field?.value === '') return null;
@@ -701,6 +794,7 @@ export class JltMaoMassConfigDialog {
     return Number.isFinite(parsed) ? parsed : null;
   }
 
+  /* Legacy conversions are inactive: W15 sends entered values with their original API units.
   #angleToMils(value: number, unit: AngleUnitEnum): number {
     if (unit === AngleUnitEnum.DEGREES) return value * (6400 / 360);
     if (unit === AngleUnitEnum.RAD) return value * (3200 / Math.PI);
@@ -712,8 +806,12 @@ export class JltMaoMassConfigDialog {
     if (unit === AngleUnitEnum.RAD) return value * (Math.PI / 3200);
     return value;
   }
+  */
 
+  /* Legacy series prefill is disabled: bulk edits start blank.
   async #handleSeriesSelectionChange(selectedSeries: string[]): Promise<void> {
+    this.#resetToCurrentValues();
+    return;
     const ticket = ++this.#loadExecutionTicket;
     if (selectedSeries.length === 0) {
       this.#lastLoadedSeriesId = null;
@@ -755,7 +853,6 @@ export class JltMaoMassConfigDialog {
       }
     }
   }
-
   #getExecutionDataForSeries(seriesId: string): ShotJltMao | null {
     const values = this.data.seriesExecutionValues;
     if (!values) return null;
@@ -838,4 +935,5 @@ export class JltMaoMassConfigDialog {
     this.alturaFuncionamientoField.set(this.data.current.alturaFuncionamiento);
     this.distanciaFuncionamientoField.set(this.data.current.distanciaFuncionamiento);
   }
+  */
 }

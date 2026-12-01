@@ -64,6 +64,7 @@ describe('PlanningModificationsTab', () => {
     const classificationChange = vi.fn();
     const includeChange = vi.fn();
     const saveChanges = vi.fn();
+    const retryLoadChanges = vi.fn();
 
     const view = await render(PlanningModificationsTab, {
       inputs: {
@@ -72,6 +73,7 @@ describe('PlanningModificationsTab', () => {
         hasPendingModifications: false,
         isSaving: false,
         isLoading: false,
+        isLoadError: false,
         canSave: false,
         errorMessage: null,
         ...inputs,
@@ -80,13 +82,33 @@ describe('PlanningModificationsTab', () => {
         classificationChange,
         includeChange,
         saveChanges,
+        retryLoadChanges,
       },
       providers: [provideTranslateService(), provideTestingEnvironment()],
     });
 
     const loader: HarnessLoader = TestbedHarnessEnvironment.loader(view.fixture);
-    return { view, loader, classificationChange, includeChange, saveChanges };
+    return { view, loader, classificationChange, includeChange, saveChanges, retryLoadChanges };
   };
+
+  it('shows a loading skeleton instead of modifications while changes are loading', async () => {
+    const { loader } = await setup({ isLoading: true });
+
+    expect(screen.queryByText('TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.EMPTY_STATE')).not.toBeInTheDocument();
+    expect(await loader.getAllHarnesses(MatButtonHarness)).toHaveLength(0);
+  });
+
+  it('shows translated load error with retry action', async () => {
+    const { loader, retryLoadChanges } = await setup({ isLoadError: true });
+
+    expect(screen.getByText('TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.LOAD_FAILED_TITLE')).toBeInTheDocument();
+    expect(screen.getByText('TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.LOAD_FAILED_DETAIL')).toBeInTheDocument();
+    const retryButton = await loader.getHarness(MatButtonHarness.with({ text: 'COMMONS.RETRY' }));
+    await retryButton.click();
+
+    expect(retryLoadChanges).toHaveBeenCalledOnce();
+    expect(screen.queryByText('TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.EMPTY_STATE')).not.toBeInTheDocument();
+  });
 
   it('displays the empty state when there are no modifications', async () => {
     await setup({ modifications: [] });

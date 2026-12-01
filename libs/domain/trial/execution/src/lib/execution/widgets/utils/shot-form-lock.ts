@@ -14,6 +14,7 @@ export interface ShotSelectionGetter {
 export interface ShotFormLockOptions {
   selectedSerieId: () => string | null | undefined;
   selectedShotId: () => string | null | undefined;
+  allowUnfiredShots?: boolean;
 }
 
 export interface ShotFormLock {
@@ -55,6 +56,7 @@ export function injectShotFormLock(
           serie: selectionOrOptions.selectedSerieId(),
           disparo: selectionOrOptions.selectedShotId(),
         });
+  const allowUnfiredShots = typeof selectionOrOptions !== 'function' && selectionOrOptions.allowUnfiredShots === true;
 
   const store = inject(ExecutionStore, { optional: true });
   const widgetState = inject(WidgetStateService, { optional: true });
@@ -88,12 +90,19 @@ export function injectShotFormLock(
   const isUnexecutedShot = computed(() => !isCurrentShot() && selectedShotProgress()?.status !== 'FIRED');
 
   const canEnableHistoricalEdit = computed(
-    () => !!store?.executionCapabilities().canEditExecutedShots && isHistoricalFiredShot() && !historicalEditEnabled(),
+    () =>
+      !allowUnfiredShots &&
+      !!store?.executionCapabilities().canEditExecutedShots &&
+      isHistoricalFiredShot() &&
+      !historicalEditEnabled(),
   );
 
   const readOnly = computed(() => {
     const { serie, disparo } = getSelection();
     const capabilities = store?.executionCapabilities();
+    if (allowUnfiredShots) {
+      return !serie || !disparo || selectedShotProgress()?.status === 'FIRED' || !capabilities?.canEditSetup;
+    }
     if (!capabilities)
       return !serie || !disparo || isUnexecutedShot() || (isHistoricalFiredShot() && !historicalEditEnabled());
     if (!serie || !disparo) return true;

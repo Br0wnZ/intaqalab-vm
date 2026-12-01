@@ -23,8 +23,6 @@ import { EquipmentPlanningService } from '../../services/equipment-planning.serv
 import {
   ClientModificationsDialog,
   type ClientModificationsDialogResult,
-  PlanningModificationBlockedDialog,
-  type PlanningModificationBlockedDialogResult,
 } from '../dialogs/client-modifications-dialog';
 import { ModifyPlanningDialog, type ModifyPlanningDialogResult } from '../dialogs/modify-planning-dialog';
 import type { PlanningChange } from '../models/planning-changes.models';
@@ -155,6 +153,7 @@ describe('ExecutionPageFacade (planning modifications)', () => {
       executionStoreMock,
       equipmentPlanningMock,
       planningChangesServiceMock,
+      planningModificationsServiceMock,
       planningSeriesServiceMock,
       planningConditionsServiceMock,
       planningMunitionsServiceMock,
@@ -217,48 +216,20 @@ describe('ExecutionPageFacade (planning modifications)', () => {
     expect(facade.canModifyPlanning()).toBe(false);
   });
 
-  it('opens blocked modal instead of modify dialog when pending modifications exist', async () => {
-    const pendingChange: PlanningChange = {
-      id: 'change-1',
-      resourceType: 'SHOT_CONDITIONS',
-      resourceId: 'shot-1',
-      seriesId: null,
-      shotId: 'shot-1',
-      field: 'elevation',
-      operation: 'UPDATE',
-      oldValue: '10',
-      newValue: '20',
-      status: 'PENDING',
-      requiresApproval: true,
-      requestClient: false,
-      createdBy: 'user-1',
-      createdAt: '2026-11-25T10:00:00Z',
-      decidedBy: null,
-      decidedAt: null,
-    };
-    const { facade, dialogMock } = createSetup({ changes: [pendingChange] });
-    facade.initialize('trial-1');
-
-    dialogMock.open.mockReturnValue({
-      afterClosed: () => of<PlanningModificationBlockedDialogResult>({ action: 'close' }),
-    });
-
-    await facade.openModifyPlanning();
-
-    expect(dialogMock.open).toHaveBeenCalledExactlyOnceWith(PlanningModificationBlockedDialog, {
-      width: '520px',
-      data: { allowViewPending: false },
-    });
-  });
-
-  it('should fail closed when pending-change status cannot be checked', async () => {
+  it('defers planning changes API loading until modify dialog opens', async () => {
     const { facade, dialogMock, planningChangesServiceMock } = createSetup();
-    planningChangesServiceMock.fetch.mockRejectedValue(new Error('Network unavailable'));
     facade.initialize('trial-1');
+    expect(planningChangesServiceMock.fetch).not.toHaveBeenCalled();
+
+    dialogMock.open.mockReturnValue({ afterClosed: () => of<ModifyPlanningDialogResult | undefined>(undefined) });
 
     await facade.openModifyPlanning();
 
-    expect(dialogMock.open).not.toHaveBeenCalled();
+    expect(planningChangesServiceMock.fetch).not.toHaveBeenCalled();
+    expect(dialogMock.open).toHaveBeenCalledWith(
+      ModifyPlanningDialog,
+      expect.objectContaining({ data: expect.objectContaining({ fireTrialId: 'trial-1' }) }),
+    );
   });
 
   it('opens ModifyPlanningDialog fullscreen and refreshes data when accepted changes are returned', async () => {
@@ -313,20 +284,22 @@ describe('ExecutionPageFacade (planning modifications)', () => {
     expect(equipmentPlanningMock.trialMeasuresResource.reload).toHaveBeenCalledOnce();
   });
 
-  it('should use only the endpoint base center when checking and opening planning changes', async () => {
+  it('updates pending status from dialog result without another changes request', async () => {
     const { facade, dialogMock, planningChangesServiceMock } = createSetup();
     facade.initialize('trial-1');
-    dialogMock.open.mockReturnValue({ afterClosed: () => of<ModifyPlanningDialogResult | undefined>(undefined) });
+    dialogMock.open.mockReturnValue({
+      afterClosed: () =>
+        of<ModifyPlanningDialogResult>({
+          saved: false,
+          hasAcceptedChanges: false,
+          hasPendingChanges: true,
+        }),
+    });
 
     await facade.openModifyPlanning();
 
-    expect(planningChangesServiceMock.fetch).toHaveBeenCalledWith('trial-1');
-    expect(dialogMock.open).toHaveBeenCalledWith(
-      ModifyPlanningDialog,
-      expect.objectContaining({
-        data: expect.objectContaining({ fireTrialId: 'trial-1' }),
-      }),
-    );
+    expect(planningChangesServiceMock.fetch).not.toHaveBeenCalled();
+    expect(facade.hasPendingModifications()).toBe(true);
   });
 
   it('enables canViewModifications for client role and opens ClientModificationsDialog with review enabled', async () => {
@@ -365,48 +338,27 @@ describe('ExecutionPageFacade (planning modifications)', () => {
     expect(equipmentPlanningMock.load).toHaveBeenCalledWith('trial-1');
   });
 
-  it('enables canViewModifications for engineer only when modifications exist and disables review actions', async () => {
-    const acceptedModification: PlanningModification = {
-      id: 'mod-2',
-      parameter: 'Temperatura',
-      action: 'Modificación',
-      previousValue: 20,
-      newValue: 25,
-      affectedShots: ['D2'],
-      status: 'ACEPTADO',
-      classification: 'none',
-    };
-    const { facade, dialogMock } = createSetup({
+  it('does not fetch legacy modifications during execution initialization', async () => {
+    const { facade, planningModificationsServiceMock } = createSetup({
       roles: [Role.INTAQALAB_TRIAL_ENGINEER],
-      legacyModifications: [acceptedModification],
+      legacyModifications: [
+        {
+          id: 'mod-2',
+          parameter: 'Temperatura',
+          action: 'Modificación',
+          previousValue: 20,
+          newValue: 25,
+          affectedShots: ['D2'],
+          status: 'ACEPTADO',
+          classification: 'none',
+        },
+      ],
     });
-
-    expect(facade.canViewModifications()).toBe(false);
 
     facade.initialize('trial-1');
     await Promise.resolve();
 
-    expect(facade.canViewModifications()).toBe(true);
-
-    dialogMock.open.mockReturnValue({
-      afterClosed: () =>
-        of<ClientModificationsDialogResult>({
-          hasAcceptedChanges: false,
-          hasDecisions: false,
-        }),
-    });
-
-    await facade.openClientModifications();
-
-    expect(dialogMock.open).toHaveBeenCalledWith(ClientModificationsDialog, {
-      width: '960px',
-      maxWidth: '95vw',
-      maxHeight: '90vh',
-      data: {
-        fireTrialId: 'trial-1',
-        centerId: 'center-99',
-        allowReview: false,
-      },
-    });
+    expect(planningModificationsServiceMock.fetchModifications).not.toHaveBeenCalled();
+    expect(facade.canViewModifications()).toBe(false);
   });
 });

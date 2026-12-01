@@ -411,7 +411,10 @@ describe('SeguimientoWidget', () => {
     const postRequest = httpTesting.expectOne((req) => req.url.endsWith('/calibry-calculation'));
     expect(postRequest.request.method).toBe('POST');
     expect(postRequest.request.body).toBeNull();
-    postRequest.flush({ status: 'UP_TO_DATE', calculatedAt: '2026-03-03T10:15:30Z', error: null });
+    expect(postRequest.request.params.get('procedure')).toBe('CET_SEG_VEL');
+    postRequest.flush([
+      { procedure: 'CET_SEG_VEL', status: 'UP_TO_DATE', calculatedAt: '2026-03-03T10:15:30Z', error: null },
+    ]);
 
     await waitFor(() => {
       const [reloadRequest] = httpTesting.match((req) => req.url.includes('/shot-measurements'));

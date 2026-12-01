@@ -1,10 +1,10 @@
 import type { Routes } from '@angular/router';
 
-import { EventLogShellComponent } from './components/shell/event-log-shell.component';
+import { EventLogListComponent } from './components/list/event-log-list.component';
 
 export const routes: Routes = [
   {
     path: '**',
-    component: EventLogShellComponent,
+    component: EventLogListComponent,
   },
 ];

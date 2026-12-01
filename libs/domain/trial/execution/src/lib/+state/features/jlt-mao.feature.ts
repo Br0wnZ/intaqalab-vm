@@ -1,11 +1,10 @@
 import { computed, inject } from '@angular/core';
-import { PlanningConditionsService } from '@intaqalab/data-access-planning';
-import { AngleUnitEnum } from '@intaqalab/models';
 import { patchState, signalStoreFeature, withComputed, withMethods, withState } from '@ngrx/signals';
 
 import { ShotJltMaoService } from '../../data-access';
-import type { ShotJltMaoRequest } from '../../execution/models/shot-jlt-mao.models';
-import type { CalibryPiquetaOption, JltMaoState, MaoTopographyState } from '../execution-state.models';
+import { omitReadOnlyJltMaoFields } from '../../data-access/execution/shot/shot-jlt-mao.mapper';
+import type { ShotJltMaoRequest, ShotJltMaoResponse } from '../../execution/models/shot-jlt-mao.models';
+import type { CalibryPiquetaOption, JltMaoState } from '../execution-state.models';
 
 interface JltMaoSlice {
   jltMao: JltMaoState;
@@ -13,6 +12,7 @@ interface JltMaoSlice {
 
 const initialState: JltMaoSlice = {
   jltMao: {
+    remote: null,
     serie: null,
     disparo: null,
     estadoDisparo: 'EN_CURSO',
@@ -28,11 +28,7 @@ const initialState: JltMaoSlice = {
     graduacionEspoleta: null,
     alturaFuncionamiento: null,
     distanciaFuncionamiento: null,
-    piquetaOptions: [
-      { value: 'piqueta-p1', label: 'Piqueta P1 (Principal)', x: 440100, y: 4480200 },
-      { value: 'piqueta-p2', label: 'Piqueta P2 (Auxiliar Norte)', x: 440250, y: 4480350 },
-      { value: 'piqueta-p3', label: 'Piqueta P3 (Auxiliar Sur)', x: 439950, y: 4480050 },
-    ],
+    piquetaOptions: [],
     serieOptions: [],
     disparoOptions: [],
   },
@@ -41,14 +37,10 @@ const initialState: JltMaoSlice = {
 export function withJltMao() {
   return signalStoreFeature(
     withState(initialState),
-    withComputed(
-      (
-        store,
-        shotJltMaoService = inject(ShotJltMaoService),
-        conditionsService = inject(PlanningConditionsService),
-      ) => ({
-        isLoadingJltMao: computed(() => shotJltMaoService.shotJltMaoResource.isLoading()),
-        isSavingJltMao: computed(() => shotJltMaoService.updateShotJltMaoResource.isLoading()),
+    withComputed((store, shotJltMaoService = inject(ShotJltMaoService)) => ({
+      isLoadingJltMao: computed(() => shotJltMaoService.shotJltMaoResource.isLoading()),
+      isSavingJltMao: computed(() => shotJltMaoService.isSaving()),
+      /* Legacy Planning projection retained for reference. W15 GET now owns values and read-only flags.
         jltMaoPlannedOlt: computed((): number | null => {
           const s = store.jltMao();
           if (!s.serie || !s.disparo) {
@@ -69,50 +61,43 @@ export function withJltMao() {
           }
           return targetShot.orientation;
         }),
-        /**
-         * Deriva de puntería = Deriva tabular (diferencia angular + marcación a la piqueta).
-         * Depende de la posición de la pieza (MAO Topografía) y de las coordenadas de la piqueta seleccionada.
-         */
-        derivaPunteriaCalculada: computed(() => {
-          const s = store.jltMao();
-          const maoTopo = (store as unknown as { maoTopography: () => MaoTopographyState }).maoTopography?.() ?? {
-            xPieza: null,
-            yPieza: null,
-          };
-          const piqueta = s.piquetaOptions.find((p) => p.value === s.piqueta) ?? null;
-          if (!piqueta || maoTopo.xPieza === null || maoTopo.yPieza === null || s.diferenciaAngular === null) {
-            return s.olt;
-          }
-          const bearingRad = Math.atan2(piqueta.y - maoTopo.yPieza, piqueta.x - maoTopo.xPieza);
-          const bearingMils = bearingRad * (3200 / Math.PI);
-          return s.diferenciaAngular + bearingMils;
-        }),
+        */
+      jltMaoPlannedOlt: computed(() => {
+        const data = store.jltMao().remote?.jltMaoData;
+        return data?.lineOfFireOrientationReadOnly ? (data.lineOfFireOrientation ?? null) : null;
       }),
-    ),
+      derivaPunteriaCalculada: computed(() => {
+        return store.jltMao().remote?.calibryResult?.actualLineOfFireOrientation ?? store.jltMao().olt;
+      }),
+    })),
+    withMethods((store) => ({
+      applyShotJltMaoResponse(response: ShotJltMaoResponse): void {
+        const data = response.jltMaoData;
+        patchState(store, (state) => ({
+          jltMao: {
+            ...state.jltMao,
+            remote: response,
+            ttn: data?.numericFiringTable ?? null,
+            olt: data?.lineOfFireOrientation ?? null,
+            piqueta: data?.picketId === null || data?.picketId === undefined ? null : String(data.picketId),
+            velocidadInicialTeorica: data?.theoreticalInitialVelocity ?? null,
+            distanciaPrevistaPique: data?.plannedImpactDistance ?? null,
+            derivaTabular: data?.tabularDrift ?? null,
+            tiempoVueloTeorico: data?.theoreticalFlightTime ?? null,
+            diferenciaAngular: data?.angularDifference ?? null,
+            anguloTiro: data?.shootingAngle ?? null,
+            graduacionEspoleta: data?.fuseGraduation ?? null,
+            alturaFuncionamiento: data?.functioningHeight ?? null,
+            distanciaFuncionamiento: data?.functioningDistance ?? null,
+          },
+        }));
+      },
+    })),
     withMethods((store, shotJltMaoService = inject(ShotJltMaoService)) => ({
       async loadShotJltMao(fireTrialId: string, seriesId: string, shotId: string): Promise<void> {
         try {
           const response = await shotJltMaoService.fetchShotJltMao(fireTrialId, seriesId, shotId);
-          if (response?.jltMaoData) {
-            const data = response.jltMaoData;
-            patchState(store, (state) => ({
-              jltMao: {
-                ...state.jltMao,
-                ttn: data.numericFiringTable ?? state.jltMao.ttn,
-                olt: data.lineOfFireOrientation ?? state.jltMao.olt,
-                piqueta: data.stakeId ?? state.jltMao.piqueta,
-                velocidadInicialTeorica: data.theoreticalInitialVelocity ?? state.jltMao.velocidadInicialTeorica,
-                distanciaPrevistaPique: data.plannedImpactDistance ?? state.jltMao.distanciaPrevistaPique,
-                derivaTabular: data.tabularDrift ?? state.jltMao.derivaTabular,
-                tiempoVueloTeorico: data.theoreticalFlightTime ?? state.jltMao.tiempoVueloTeorico,
-                diferenciaAngular: data.angularDifference ?? state.jltMao.diferenciaAngular,
-                anguloTiro: data.shootingAngle ?? state.jltMao.anguloTiro,
-                graduacionEspoleta: data.fuseGraduation ?? state.jltMao.graduacionEspoleta,
-                alturaFuncionamiento: data.functioningHeight ?? state.jltMao.alturaFuncionamiento,
-                distanciaFuncionamiento: data.functioningDistance ?? state.jltMao.distanciaFuncionamiento,
-              },
-            }));
-          }
+          store.applyShotJltMaoResponse(response);
         } catch (e) {
           console.error('Error loading JltMao', e);
         }
@@ -123,7 +108,13 @@ export function withJltMao() {
         shotId: string,
         requestBody: ShotJltMaoRequest,
       ): Promise<void> {
-        await shotJltMaoService.updateShotJltMao(fireTrialId, seriesId, shotId, requestBody);
+        const response = await shotJltMaoService.updateShotJltMao(
+          fireTrialId,
+          seriesId,
+          shotId,
+          omitReadOnlyJltMaoFields(requestBody, [store.jltMao().remote?.jltMaoData]),
+        );
+        store.applyShotJltMaoResponse(response);
       },
       /** Actualiza los campos del widget JLT MAO */
       updateJltMao(updates: Partial<JltMaoState>): void {

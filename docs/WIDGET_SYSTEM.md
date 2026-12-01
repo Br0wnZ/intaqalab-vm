@@ -13,6 +13,17 @@ Sistema centralizado de gestión de widgets para el grid de ejecución. Incluye:
 
 ## 📦 Estructura
 
+### Widget 15: JLT MAO
+
+- Los inputs numéricos proyectados consumen el valor canónico emitido por `libLocalDecimal`; no se vuelve a interpretar el texto formateado al perder foco. Así se conservan los valores del formulario en PUT, también con separadores de miles.
+
+- GET y PUT de `execution/jlt-mao/series/{seriesId}/shots/{shotId}` son la fuente de valores, unidades y permisos. La antigua proyección frontend de Planning queda comentada como referencia; no se ejecuta.
+- `shootingAngleReadOnly`, `lineOfFireOrientationReadOnly` y `fuseGraduationReadOnly` presentan valores informativos y excluyen el campo y su unidad de PUT/POST.
+- Con OLT planificada también se deshabilitan y omiten `picketId`, `angularDifference` y `angularDifferenceUnit`. La diferencia informativa procede de `calibryResult.calculatedAngularDifference`.
+- `picketId` es entero y sustituye a `stakeId`. El catálogo PICKET se consulta mediante `PlanningPicketsService` de `@intaqalab/data-access-planning`; omitirlo permite usar B-4 por defecto.
+- La configuración masiva consulta todos los disparos destino y omite cualquier campo bloqueado en al menos uno. El POST es una mutación `HttpClient` independiente; el mock valida todo antes de modificar ningún disparo.
+- `calibryCalculation` y `calibryResult` son metadatos de respuesta. Los resultados conservan precisión completa. W15 usa el código API `MILS`, separado del valor visual histórico `°°` del enum compartido.
+
 ### Modelos
 
 ```

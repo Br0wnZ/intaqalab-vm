@@ -1,6 +1,7 @@
 import { HttpClient, httpResource } from '@angular/common/http';
-import { Injector, Service, inject, signal } from '@angular/core';
+import { Injector, Service, computed, inject, signal } from '@angular/core';
 import { injectExecutionEndpoint } from '@intaqalab/config';
+import { PlanningPicketsService } from '@intaqalab/data-access-planning';
 import type { FireTrial } from '@intaqalab/models';
 import { firstValueFrom } from 'rxjs';
 
@@ -24,16 +25,17 @@ interface ShotJltMaoUpdateParams extends ShotJltMaoParams {
   body: ShotJltMaoRequest;
 }
 
-interface JltMaoBulkConfigurationParams {
-  fireTrialId: FireTrial['id'];
-  body: JltMaoBulkConfigurationRequest;
-}
-
 @Service()
 export class ShotJltMaoService {
   readonly #http = inject(HttpClient);
   readonly #injector = inject(Injector);
   readonly #executionUrl = injectExecutionEndpoint();
+  readonly #pickets = inject(PlanningPicketsService);
+  readonly picketsResource = this.#pickets.resource;
+
+  loadPickets(): void {
+    this.#pickets.load();
+  }
 
   readonly #getShotJltMaoParams = signal<ShotJltMaoParams | null>(null);
 
@@ -74,6 +76,31 @@ export class ShotJltMaoService {
     return awaitResourceValue(this.#fetchShotJltMaoResource, this.#injector);
   }
 
+  readonly #bulkShotParams = signal<ShotJltMaoParams | null>(null);
+  readonly #bulkShotResource = httpResource<ShotJltMaoResponse>(() => {
+    const params = this.#bulkShotParams();
+    return params
+      ? executionTrialUrl(
+          this.#executionUrl,
+          params.fireTrialId,
+          'jlt-mao',
+          'series',
+          params.seriesId,
+          'shots',
+          params.shotId,
+        )
+      : undefined;
+  });
+
+  async fetchBulkShotJltMao(
+    fireTrialId: FireTrial['id'],
+    seriesId: string,
+    shotId: string,
+  ): Promise<ShotJltMaoResponse> {
+    this.#bulkShotParams.set({ fireTrialId, seriesId, shotId });
+    return awaitResourceValue(this.#bulkShotResource, this.#injector);
+  }
+
   readonly #updateShotJltMaoParams = signal<ShotJltMaoUpdateParams | null>(null);
 
   readonly updateShotJltMaoResource = httpResource<ShotJltMaoResponse>(() => {
@@ -94,6 +121,9 @@ export class ShotJltMaoService {
     };
   });
 
+  readonly #pendingWrites = signal(0);
+  readonly isSaving = computed(() => this.#pendingWrites() > 0 || this.updateShotJltMaoResource.isLoading());
+
   setShotJltMao(fireTrialId: FireTrial['id'], seriesId: string, shotId: string, body: ShotJltMaoRequest): void {
     this.#updateShotJltMaoParams.set({ fireTrialId, seriesId, shotId, body });
   }
@@ -104,32 +134,30 @@ export class ShotJltMaoService {
     shotId: string,
     body: ShotJltMaoRequest,
   ): Promise<ShotJltMaoResponse> {
-    return firstValueFrom(
-      this.#http.put<ShotJltMaoResponse>(
-        executionTrialUrl(this.#executionUrl, fireTrialId, 'jlt-mao', 'series', seriesId, 'shots', shotId),
-        body,
-        skipConflictErrorToastOptions(),
-      ),
-    );
+    this.#pendingWrites.update((count) => count + 1);
+    try {
+      return await firstValueFrom(
+        this.#http.put<ShotJltMaoResponse>(
+          executionTrialUrl(this.#executionUrl, fireTrialId, 'jlt-mao', 'series', seriesId, 'shots', shotId),
+          body,
+          skipConflictErrorToastOptions(),
+        ),
+      );
+    } finally {
+      this.#pendingWrites.update((count) => count - 1);
+    }
   }
-
-  readonly #bulkConfigureJltMaoParams = signal<JltMaoBulkConfigurationParams | null>(null);
-
-  readonly #bulkConfigureJltMaoResource = httpResource<JltMaoBulkConfigurationResponse>(() => {
-    const params = this.#bulkConfigureJltMaoParams();
-    if (!params) return undefined;
-    return {
-      url: executionTrialUrl(this.#executionUrl, params.fireTrialId, 'jlt-mao', 'bulk-configuration'),
-      method: 'POST',
-      body: params.body,
-    };
-  });
 
   async bulkConfigureJltMao(
     fireTrialId: FireTrial['id'],
     body: JltMaoBulkConfigurationRequest,
   ): Promise<JltMaoBulkConfigurationResponse> {
-    this.#bulkConfigureJltMaoParams.set({ fireTrialId, body });
-    return awaitResourceValue(this.#bulkConfigureJltMaoResource, this.#injector);
+    return firstValueFrom(
+      this.#http.post<JltMaoBulkConfigurationResponse>(
+        executionTrialUrl(this.#executionUrl, fireTrialId, 'jlt-mao', 'bulk-configuration'),
+        body,
+        skipConflictErrorToastOptions(),
+      ),
+    );
   }
 }

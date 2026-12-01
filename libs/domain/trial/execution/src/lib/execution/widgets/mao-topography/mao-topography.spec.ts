@@ -5,6 +5,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { provideTestingEnvironment } from '@intaqalab/config';
+import { AuthService, Role } from '@intaqalab/core';
 import { PlanningConditionsService } from '@intaqalab/data-access-planning';
 import { type TrialCreateModifyForm, TrialStatus } from '@intaqalab/models';
 import { patchState } from '@ngrx/signals';
@@ -16,7 +17,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ExecutionStore } from '../../../+state/execution.store';
-import { ShotMaoTopographyService } from '../../../data-access';
+import { CalibryCalculationService, ExecutionStateService, ShotMaoTopographyService } from '../../../data-access';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { MaoTopography } from './mao-topography';
 import { MaoTopographyMassConfigDialog } from './mao-topography-mass-config-dialog';
@@ -68,6 +69,75 @@ describe('MaoTopography', () => {
     expect(
       screen.getByRole('heading', { level: 3, name: 'TRIAL_EXECUTION.WIDGETS.MAO_TOPOGRAPHY.TITLE' }),
     ).toBeInTheDocument();
+  });
+
+  it('hides the Calibry action for non-admins and guards direct invocation', async () => {
+    const { fixture } = await renderWidget();
+    TestBed.inject(AuthService).setRoles([Role.INTAQALAB_VIEWER]);
+    const recalculate = vi.spyOn(TestBed.inject(ExecutionStore), 'recalculateCalibryCalculation');
+    fixture.detectChanges();
+    fixture.componentInstance['recalculateCalibryCalculation']();
+    expect(
+      screen.queryByRole('button', { name: 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RECALCULATE_CALIBRY' }),
+    ).not.toBeInTheDocument();
+    expect(recalculate).not.toHaveBeenCalled();
+  });
+
+  it('calculates CET_MAO and reloads topography for the selected shot', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    TestBed.inject(AuthService).setRoles([Role.INTAQALAB_ADMIN]);
+    patchState(unprotected(store), { fireTrialId: 'trial-calibry' });
+    fixture.componentInstance['formModel'].set({ serie: 'series-1', disparo: 'shot-1', observador: null });
+    const fetch = vi.spyOn(TestBed.inject(ShotMaoTopographyService), 'fetchShotMaoTopography').mockResolvedValue({
+      maoTopographyData: { pieceX: 123.456789, pieceY: 200, pieceZ: 3 },
+    });
+    const conditions = fixture.debugElement.injector.get(PlanningConditionsService);
+    vi.spyOn(conditions, 'load').mockImplementation(() => undefined);
+    vi.spyOn(conditions, 'reload').mockImplementation(() => undefined);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne((req) => req.url.endsWith('/planning/series')).flush([]);
+    http.expectOne((req) => req.url.endsWith('/execution/equipment-selection')).flush([]);
+    await userEvent.setup().click(
+      screen.getByRole('button', {
+        name: 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RECALCULATE_CALIBRY',
+      }),
+    );
+    expect(
+      screen.getByRole('button', { name: 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RECALCULATING_CALIBRY' }),
+    ).toBeDisabled();
+    const request = http.expectOne((req) => req.url.endsWith('/calibry-calculation'));
+    expect(request.request.params.get('procedure')).toBe('CET_MAO');
+    request.flush([{ procedure: 'CET_MAO', status: 'UP_TO_DATE', calculatedAt: null, error: null }]);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(fetch).toHaveBeenCalledWith('trial-calibry', 'series-1', 'shot-1');
+      expect(store.maoTopography().xPieza).toBe(123.456789);
+      expect(fixture.componentInstance.formState().dirty).toBe(false);
+    });
+    http.verify();
+  });
+
+  it('preserves local coordinates when another MAO widget completes recalculation', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    TestBed.inject(AuthService).setRoles([Role.INTAQALAB_ADMIN]);
+    patchState(unprotected(store), { fireTrialId: 'trial-calibry' });
+    fixture.componentInstance['piezaPosition'].set({ x: 123.456789, y: 200, z: 3, unit: 'm' });
+    const fetch = vi.spyOn(TestBed.inject(ShotMaoTopographyService), 'fetchShotMaoTopography');
+    vi.spyOn(TestBed.inject(CalibryCalculationService), 'recalculateCalibryCalculation').mockResolvedValue({
+      procedure: 'CET_MAO',
+      status: 'UP_TO_DATE',
+    });
+    await store.recalculateCalibryCalculation('trial-calibry', 'CET_MAO');
+    fixture.detectChanges();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fixture.componentInstance['piezaPosition']()?.x).toBe(123.456789);
+    expect(fixture.componentInstance.formState().dirty).toBe(true);
+    expect(
+      screen.getByRole('button', { name: 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RECALCULATE_CALIBRY' }),
+    ).toBeDisabled();
   });
 
   it('formState starts clean (not dirty)', async () => {
@@ -327,6 +397,17 @@ describe('MaoTopography', () => {
     planningSeriesRequest.flush([{ id: 'series-1', name: 'Serie 1', shots: [{ id: 'shot-1' }, { id: 'shot-2' }] }]);
     TestBed.tick();
     await vi.waitFor(() => expect(store.planningSeries()).toHaveLength(1));
+    TestBed.inject(ExecutionStateService).executionProgressResource.set({
+      series: [
+        {
+          seriesId: 'series-1',
+          shots: [
+            { shotId: 'shot-1', status: 'ACTIVE', updatedAt: '' },
+            { shotId: 'shot-2', status: 'FIRED', updatedAt: '' },
+          ],
+        },
+      ],
+    });
 
     await fixture.componentInstance.openMassConfig();
 
@@ -335,7 +416,7 @@ describe('MaoTopography', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           fireTrialId: 'trial-123',
-          shotIdsBySeries: { 'series-1': ['shot-1', 'shot-2'] },
+          shotIdsBySeries: { 'series-1': ['shot-1'] },
         }),
       }),
     );

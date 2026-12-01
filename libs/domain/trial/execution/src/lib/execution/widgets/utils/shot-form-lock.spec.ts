@@ -15,19 +15,34 @@ class TestHostComponent {
   readonly lock: ShotFormLock = injectShotFormLock(() => this.selection());
 }
 
+@Component({
+  template: '',
+})
+class UnfiredShotsTestHostComponent {
+  readonly selection = signal<ShotSelectionGetter>({ serie: null, disparo: null });
+  readonly lock: ShotFormLock = injectShotFormLock({
+    selectedSerieId: () => this.selection().serie,
+    selectedShotId: () => this.selection().disparo,
+    allowUnfiredShots: true,
+  });
+}
+
 describe('injectShotFormLock', () => {
-  function setup(options?: {
-    activeSerieId?: string | null;
-    activeShotId?: string | null;
-    isTrialReadOnly?: boolean;
-    isExecutionStarted?: boolean;
-    progress?: {
-      series: Array<{
-        seriesId: string;
-        shots: Array<{ shotId: string; status?: string | null }>;
-      }>;
-    } | null;
-  }) {
+  function setup(
+    options?: {
+      activeSerieId?: string | null;
+      activeShotId?: string | null;
+      isTrialReadOnly?: boolean;
+      isExecutionStarted?: boolean;
+      progress?: {
+        series: Array<{
+          seriesId: string;
+          shots: Array<{ shotId: string; status?: string | null }>;
+        }>;
+      } | null;
+    },
+    allowUnfiredShots = false,
+  ) {
     const activeSerieId = signal<string | null>(options?.activeSerieId ?? 's-1');
     const activeShotId = signal<string | null>(options?.activeShotId ?? 'sh-1');
     const isTrialReadOnly = signal<boolean>(options?.isTrialReadOnly ?? false);
@@ -70,7 +85,9 @@ describe('injectShotFormLock', () => {
       providers: [{ provide: ExecutionStore, useValue: mockStore }, WidgetStateService],
     });
 
-    const fixture = TestBed.createComponent(TestHostComponent);
+    const fixture = allowUnfiredShots
+      ? TestBed.createComponent(UnfiredShotsTestHostComponent)
+      : TestBed.createComponent(TestHostComponent);
     const host = fixture.componentInstance;
     const widgetState = TestBed.inject(WidgetStateService);
 
@@ -119,6 +136,39 @@ describe('injectShotFormLock', () => {
     expect(host.lock.readOnly()).toBe(true);
     expect(host.lock.canEnableHistoricalEdit()).toBe(false);
     expect(host.lock.shotStatus()).toBe('PENDIENTE');
+  });
+
+  it('allows editing pending shots when unfired-shot editing is enabled', () => {
+    const { fixture, host } = setup({ isExecutionStarted: false }, true);
+
+    host.selection.set({ serie: 's-1', disparo: 'sh-3' });
+    fixture.detectChanges();
+
+    expect(host.lock.isUnexecutedShot()).toBe(true);
+    expect(host.lock.readOnly()).toBe(false);
+    expect(host.lock.canEnableHistoricalEdit()).toBe(false);
+    expect(host.lock.shotStatus()).toBe('PENDIENTE');
+  });
+
+  it('keeps FIRED shots read-only when unfired-shot editing is enabled', () => {
+    const { fixture, host } = setup(undefined, true);
+
+    host.selection.set({ serie: 's-1', disparo: 'sh-2' });
+    fixture.detectChanges();
+
+    expect(host.lock.isHistoricalFiredShot()).toBe(true);
+    expect(host.lock.readOnly()).toBe(true);
+    expect(host.lock.canEnableHistoricalEdit()).toBe(false);
+    expect(host.lock.shotStatus()).toBe('EJECUTADA');
+  });
+
+  it('keeps unfired shots read-only when setup editing is not permitted', () => {
+    const { fixture, host } = setup({ isTrialReadOnly: true }, true);
+
+    host.selection.set({ serie: 's-1', disparo: 'sh-3' });
+    fixture.detectChanges();
+
+    expect(host.lock.readOnly()).toBe(true);
   });
 
   it('locks all shots when trial is in read-only mode', () => {

@@ -135,6 +135,71 @@ describe('video equipment', () => {
   });
 });
 
+describe('equipment selection hydration', () => {
+  it('should preserve multiple equipment configurations for the same series and shot', () => {
+    const series = ['serie-1'];
+    const disparos = ['disparo-1'];
+    const groups = [
+      {
+        id: EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL,
+        selections: [
+          {
+            itemId: 'radar-1',
+            categoryId: EquipmentTypeEnum.DOPPLER_RADAR,
+            magnitude: null,
+            channel: null,
+            series,
+            disparos,
+          },
+          {
+            itemId: 'radar-2',
+            categoryId: EquipmentTypeEnum.DOPPLER_RADAR,
+            magnitude: null,
+            channel: null,
+            series,
+            disparos,
+          },
+          {
+            itemId: 'antenna-1',
+            categoryId: EquipmentTypeEnum.ANTENNA,
+            magnitude: null,
+            channel: null,
+            series,
+            disparos,
+          },
+          {
+            itemId: 'antenna-2',
+            categoryId: EquipmentTypeEnum.ANTENNA,
+            magnitude: null,
+            channel: null,
+            series,
+            disparos,
+          },
+        ],
+      },
+    ];
+
+    const states = hydrateFromInitialEquipments(groups);
+    const rows = states[EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL].rows;
+
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.fieldValues)).toEqual([
+      { radar_doppler: 'radar-1', antena: 'antenna-1' },
+      { radar_doppler: 'radar-2', antena: 'antenna-2' },
+    ]);
+    expect(
+      dialogStatesToApiFormat(states).flatMap((group) =>
+        group.selections.map(({ itemId, categoryId }) => ({ itemId, categoryId })),
+      ),
+    ).toEqual([
+      { itemId: 'radar-1', categoryId: EquipmentTypeEnum.DOPPLER_RADAR },
+      { itemId: 'antenna-1', categoryId: EquipmentTypeEnum.ANTENNA },
+      { itemId: 'radar-2', categoryId: EquipmentTypeEnum.DOPPLER_RADAR },
+      { itemId: 'antenna-2', categoryId: EquipmentTypeEnum.ANTENNA },
+    ]);
+  });
+});
+
 describe('equipment row validation', () => {
   it('should require all physical equipment, a series and a shot for edited rows', () => {
     const tag = TAG_CONFIGS.find((config) => config.id === EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL);

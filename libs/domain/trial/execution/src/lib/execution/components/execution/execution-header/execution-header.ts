@@ -4,6 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { isDesEnvironment } from '@intaqalab/config';
 import { ALL_ROLES_EXCEPT_VIEWER, Role } from '@intaqalab/core';
 import { TrialStatus } from '@intaqalab/models';
 import { IntaIconComponent, ValueTooltip, getTrialStatusToneClass } from '@intaqalab/ui';
@@ -200,6 +201,7 @@ import { mapSelectedShotStatusClass, mapSelectedShotStatusLabel } from '../../..
   `,
 })
 export class ExecutionHeader {
+  readonly #canModifyPlanningInEnvironment = isDesEnvironment();
   readonly executionData = input.required<ExecutionHeaderData>();
   readonly shotInfo = input.required<ExecutionShotInfo>();
   readonly hasUnsavedChanges = input.required<boolean>();
@@ -213,7 +215,7 @@ export class ExecutionHeader {
   readonly actionMenuItems = computed(() => {
     return [
       ...this.#getStateActions(this.executionData().statusValue).filter((item) => item.allowed),
-      ...(this.canModifyPlanning()
+      ...(this.canModifyPlanning() && this.#canModifyPlanningInEnvironment
         ? [{ label: 'TRIAL_EXECUTION.ACTION_MODIFY_PLANNING', action: () => this.modifyPlanning.emit() }]
         : []),
       ...(this.canViewModifications()

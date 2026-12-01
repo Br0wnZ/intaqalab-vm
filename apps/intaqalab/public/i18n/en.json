@@ -132,6 +132,7 @@
     "OPTIONAL": "Optional",
     "REGISTER": "Register",
     "REQUIRED_FIELD": "Required value",
+    "RETRY": "Retry",
     "RETURN": "Back",
     "SAVE": "Save",
     "SAVING_CHANGES": "Saving changes",
@@ -144,6 +145,24 @@
     "TITLE": "Delete document"
   },
   "EVENT_LOG": {
+    "ACTIONS": {
+      "ASSIGN_RESOURCES": "Assign resources",
+      "CREATE": "Create",
+      "DELETE": "Delete",
+      "DISABLE": "Disable",
+      "ENABLE": "Enable",
+      "EXECUTE": "Execute",
+      "LINK": "Link",
+      "UNLINK": "Unlink",
+      "UPDATE": "Update"
+    },
+    "CATEGORIES": {
+      "ADMINISTRATIVE_CONTROL": "Administrative control",
+      "CATALOGS": "Catalogs",
+      "EXECUTION": "Execution",
+      "PLANNING": "Planning",
+      "WAREHOUSE": "Warehouse"
+    },
     "DOCUMENTS": {
       "ACTIONS": {
         "ADD": "Add",
@@ -179,12 +198,37 @@
         "TEST_PLAN": "Test plan"
       }
     },
+    "EXPORT": {
+      "TITLE": "Excel columns",
+      "DESCRIPTION": "Select the columns to export. Available contexts and attributes come from the current page.",
+      "SELECT_REQUIRED": "Select at least one column.",
+      "OPERATION": "Operation",
+      "ENTITY_TYPE": "Entity type",
+      "ATTRIBUTES": "Attributes"
+    },
     "FILTERS": {
       "ACTION": {
         "LABEL": "Action",
         "PLACEHOLDER": "Action"
       },
+      "ACTOR": {
+        "LABEL": "User",
+        "PLACEHOLDER": "Search by user"
+      },
+      "BULK": "Bulk operation",
+      "CATEGORY": {
+        "LABEL": "Category",
+        "PLACEHOLDER": "Category"
+      },
       "CLEAN_BUTTON": "Clean filters",
+      "OCCURRED_AT_FROM": {
+        "LABEL": "Date and time from",
+        "PLACEHOLDER": "Date and time from"
+      },
+      "OCCURRED_AT_TO": {
+        "LABEL": "Date and time to",
+        "PLACEHOLDER": "Date and time to"
+      },
       "DATE": {
         "ERROR": "An end date is required",
         "LABEL": "Date",
@@ -193,15 +237,30 @@
       },
       "EXPORT_EXCEL_BUTTON": "Export Excel",
       "EXPORT_PDF_BUTTON": "Export PDF",
+      "FIELD": {
+        "LABEL": "Field",
+        "PLACEHOLDER": "Search by field"
+      },
       "HARDWARE": {
         "LABEL": "Equipment",
         "PLACEHOLDER": "Equipment"
       },
       "SEARCH_BUTTON": "Look for",
       "TOGGLE_FILTERS_PANEL_BUTTON": "Filters",
+      "TRIAL": {
+        "LOADING": "Searching trials",
+        "NO_RESULTS": "No trials found.",
+        "SELECT_REQUIRED": "Select a trial from the list.",
+        "LOAD_FAILED_TITLE": "Error searching trials",
+        "LOAD_FAILED_DETAIL": "Trials could not be retrieved. Change the number to try again."
+      },
       "USER": {
         "LABEL": "User",
         "PLACEHOLDER": "User"
+      },
+      "VALUE": {
+        "LABEL": "Value",
+        "PLACEHOLDER": "Search by value"
       }
     },
     "GENERAL_DATA": {
@@ -218,6 +277,23 @@
       "LABELS": {
         "VALUE": "Value"
       }
+    },
+    "LIST": {
+      "TITLE": "Event log",
+      "ENTITY": "Entity",
+      "CONTEXT": "Context",
+      "CHANGES": "Changes",
+      "OLD_VALUE": "Before",
+      "NEW_VALUE": "After",
+      "DETAILS": "Details",
+      "EVENT_ID": "Event ID",
+      "CLIENT_IP": "Client IP",
+      "CORRELATION_ID": "Correlation ID",
+      "NO_VALUE": "—",
+      "EMPTY": "No events found.",
+      "PAGINATION": "Event log pagination",
+      "LOAD_FAILED_TITLE": "Error loading events",
+      "LOAD_FAILED_DETAIL": "The event log could not be retrieved. Please try again later."
     },
     "LIST_LABELS": {
       "ACTION": "Action",
@@ -1377,6 +1453,8 @@
         "DISCARD_BTN": "Discard changes",
         "EMPTY_STATE": "No modifications have been detected during this session.",
         "LOCAL_CHANGES_DISCARD_WARNING": "Changes that have not been submitted exist only in this session.",
+        "LOAD_FAILED_DETAIL": "Planning modifications could not be retrieved. Please try again.",
+        "LOAD_FAILED_TITLE": "Failed to load modifications",
         "SAVE_BTN": "Save changes",
         "TAB_MODIFICATIONS": "Modifications",
         "TAB_PLANNING": "Planning",
@@ -1623,6 +1701,8 @@
         "DISTANCIA_PIQUE_PLACEHOLDER": "Predicted dive distance",
         "GRADUACION_ESPOLETA_LABEL": "Fuse graduation",
         "GRADUACION_ESPOLETA_PLACEHOLDER": "Fuse graduation",
+        "LOAD_ERROR_DETAIL": "Shot data could not be loaded. Please try again.",
+        "LOAD_ERROR_TITLE": "Could not load JLT MAO data",
         "MASS_CONFIG_APPLY_BTN": "Apply",
         "MASS_CONFIG_BTN": "Apply bulk configuration",
         "MASS_CONFIG_CANCEL_BTN": "Cancel",

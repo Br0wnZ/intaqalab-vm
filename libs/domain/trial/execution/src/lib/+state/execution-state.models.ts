@@ -9,6 +9,7 @@ import type {
   ShotPiezoPressureItem,
   ShotTimesData,
 } from '../execution/models';
+import type { ShotJltMaoResponse } from '../execution/models/shot-jlt-mao.models';
 
 export interface TechUnitStatus {
   id: string;
@@ -46,6 +47,7 @@ export interface CalibryPiquetaOption {
 
 /** Estado del widget Introducción de datos JLT MAO */
 export interface JltMaoState {
+  remote: ShotJltMaoResponse | null;
   /** Serie de disparo seleccionada */
   serie: string | null;
   /** Disparo seleccionado */

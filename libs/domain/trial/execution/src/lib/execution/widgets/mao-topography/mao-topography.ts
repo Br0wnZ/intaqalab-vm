@@ -1,22 +1,16 @@
 import type { Signal } from '@angular/core';
-import {
-  Component,
-  ViewEncapsulation,
-  computed,
-  effect,
-  inject,
-  input,
-  signal,
-  untracked,
-} from '@angular/core';
+import { Component, ViewEncapsulation, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { isDesEnvironment } from '@intaqalab/config';
+import { Role, injectCurrentUserRole } from '@intaqalab/core';
 import { PlanningConditionsService, injectTrialShots } from '@intaqalab/data-access-planning';
-import { IntaIconComponent, SoundLevelMeterInput, type SoundLevelMeterValue } from '@intaqalab/ui';
+import { IntaIconComponent, SoundLevelMeterInput, type SoundLevelMeterValue, StopClick } from '@intaqalab/ui';
 import { TranslatePipe } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -59,6 +53,8 @@ interface MaoTopographySelectForm {
     MatFormFieldModule,
     MatIconModule,
     MatSelectModule,
+    MatTooltipModule,
+    StopClick,
     TranslatePipe,
     IntaIconComponent,
     SoundLevelMeterInput,
@@ -109,6 +105,28 @@ interface MaoTopographySelectForm {
         <inta-shot-edit-button [lock]="shotLock" />
 
         <div class="flex-1"></div>
+
+        @if (canShowCalibryControls()) {
+          <button
+            uiStopClick
+            mat-icon-button
+            type="button"
+            class="!w-7 !h-7 !p-0 flex items-center justify-center text-client-primary hover:text-client-primary/80"
+            [attr.aria-label]="calibryActionLabelKey() | translate"
+            [matTooltip]="calibryActionLabelKey() | translate"
+            [disabled]="isRecalculatingCalibry() || !canRecalculateCalibry() || isDirty()"
+            (click)="recalculateCalibryCalculation()"
+          >
+            <mat-icon class="!text-[18px] !w-[18px] !h-[18px]" [class.animate-spin]="isRecalculatingCalibry()">
+              sync
+            </mat-icon>
+          </button>
+          @if (calibryErrorMessage(); as message) {
+            <span role="alert" class="text-xs text-client-error">
+              {{ 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.CALIBRY_STATUS_ERROR' | translate }}: {{ message }}
+            </span>
+          }
+        }
 
         <!-- Aplicar configuración masiva -->
         <button mat-flat-button color="primary" type="button" (click)="openMassConfig()">
@@ -194,6 +212,26 @@ export class MaoTopography extends BaseFormWidgetComponent {
   readonly #dialog = inject(MatDialog);
   readonly #trialShots = injectTrialShots();
   readonly #conditionsService = inject(PlanningConditionsService);
+  readonly #userRoles = injectCurrentUserRole();
+  readonly #isDesEnvironment = isDesEnvironment();
+
+  protected readonly canShowCalibryControls = computed(
+    () => this.#isDesEnvironment && this.#userRoles().includes(Role.INTAQALAB_ADMIN),
+  );
+  protected readonly canRecalculateCalibry = computed(
+    () => this.canShowCalibryControls() && Boolean(this.#store.fireTrialId()),
+  );
+  protected readonly calibryRequest = computed(() => {
+    const request = this.#store.calibryRequests().CET_MAO;
+    return request.fireTrialId === this.#store.fireTrialId() ? request : null;
+  });
+  protected readonly isRecalculatingCalibry = computed(() => this.calibryRequest()?.isRecalculating ?? false);
+  protected readonly calibryErrorMessage = computed(() => this.calibryRequest()?.error ?? '');
+  protected readonly calibryActionLabelKey = computed(() =>
+    this.isRecalculatingCalibry()
+      ? 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RECALCULATING_CALIBRY'
+      : 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RECALCULATE_CALIBRY',
+  );
 
   readonly #selectionKey = computed(() => shotSelectionKey(this.formModel().serie, this.formModel().disparo));
   readonly #selectionGuard = createSelectionGuard(() => this.#selectionKey());
@@ -245,6 +283,7 @@ export class MaoTopography extends BaseFormWidgetComponent {
   protected readonly shotLock = injectShotFormLock({
     selectedSerieId: () => this.formModel().serie,
     selectedShotId: () => this.formModel().disparo,
+    allowUnfiredShots: true,
   });
   protected readonly readOnly = computed(() => !this.#store.executionCapabilities().canEditSetup);
 
@@ -281,6 +320,18 @@ export class MaoTopography extends BaseFormWidgetComponent {
     this.#applyFieldsFromStore();
     this.#syncSnapshot();
 
+    let lastCalibryRevision = this.#store.maoCalibryRevision();
+    effect(() => {
+      const revision = this.#store.maoCalibryRevision();
+      if (revision === lastCalibryRevision) return;
+      lastCalibryRevision = revision;
+      untracked(() => {
+        if (this.calibryRequest()?.calculation?.status === 'UP_TO_DATE' && !this.isDirty()) {
+          void this.#loadSelectedShotData(true);
+        }
+      });
+    });
+
     effect(() => {
       const fireTrialId = this.#store.fireTrialId();
       const selection = resolveInitialShotSelection({
@@ -312,6 +363,12 @@ export class MaoTopography extends BaseFormWidgetComponent {
     });
   }
 
+  protected recalculateCalibryCalculation(): void {
+    const fireTrialId = this.#store.fireTrialId();
+    if (!this.canRecalculateCalibry() || !fireTrialId || this.isDirty()) return;
+    void this.#store.recalculateCalibryCalculation(fireTrialId, 'CET_MAO');
+  }
+
   onSerieSelected(serie: string | null): void {
     this.formModel.update((m) => ({ ...m, serie }));
     this.#setSelection(serie, this.disparoOptions()[0]?.value ?? null);
@@ -333,7 +390,7 @@ export class MaoTopography extends BaseFormWidgetComponent {
     void this.#loadSelectedShotData();
   }
 
-  async #loadSelectedShotData(): Promise<void> {
+  async #loadSelectedShotData(preserveEdits = false): Promise<void> {
     const fireTrialId = this.#store.fireTrialId();
     const { serie, disparo } = this.formModel();
     const selectionKey = this.#selectionKey();
@@ -348,12 +405,12 @@ export class MaoTopography extends BaseFormWidgetComponent {
 
     try {
       const response = await this.#shotMaoTopographyService.fetchShotMaoTopography(fireTrialId, serie, disparo);
-      if (!ticket.isFresh(selectionKey)) {
+      if (!ticket.isFresh(selectionKey) || (preserveEdits && this.isDirty())) {
         return;
       }
       this.#applyRemoteShotData(response);
     } catch {
-      if (!ticket.isFresh(selectionKey)) {
+      if (!ticket.isFresh(selectionKey) || (preserveEdits && this.isDirty())) {
         return;
       }
       this.#clearShotData();
@@ -490,9 +547,13 @@ export class MaoTopography extends BaseFormWidgetComponent {
       this.serieOptions().map((option) => {
         const plannedShots = planningSeries.find((series) => series.id === option.value)?.shots;
         const executedShots = executionSeries.find((series) => series.seriesId === option.value)?.shots;
-        const shotIds = plannedShots?.length
+        const allShotIds = plannedShots?.length
           ? plannedShots.map((shot) => shot.id)
           : (executedShots?.map((shot) => shot.shotId) ?? []);
+        const firedShotIds = new Set(
+          executedShots?.filter((shot) => shot.status === 'FIRED').map((shot) => shot.shotId) ?? [],
+        );
+        const shotIds = allShotIds.filter((shotId) => !firedShotIds.has(shotId));
         return [option.value, shotIds];
       }),
     );

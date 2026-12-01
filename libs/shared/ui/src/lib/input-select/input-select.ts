@@ -340,18 +340,12 @@ export class InputSelect<T extends number | string | null = number | string | nu
 
     const dir = projected.decimalDirective;
     if (dir) {
+      // The directive owns locale parsing; formatted DOM text is not canonical numeric state.
+      const subscription = dir.decimalValueChange.subscribe((value) => this.onNumericChange(value));
       this.#unlisteners.push(
-        this.#renderer.listen(el, 'input', (event: Event) => {
-          const input = event.target as HTMLInputElement;
-          const parsed = parseToNumber(input.value);
-          this.onNumericChange(parsed);
-        }),
+        () => subscription.unsubscribe(),
         this.#renderer.listen(el, 'focus', () => this.focused.set(true)),
-        this.#renderer.listen(el, 'blur', () => {
-          this.focused.set(false);
-          const parsed = parseToNumber(el.value);
-          this.onNumericChange(parsed);
-        }),
+        this.#renderer.listen(el, 'blur', () => this.focused.set(false)),
       );
     } else {
       this.#unlisteners.push(

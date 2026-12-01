@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import {
+  CalibryCalculationConflict,
   getCalibryCalculation,
   recalculateCalibryCalculation,
 } from '../fixtures/execution/calibry-calculation-dispatcher';
@@ -168,9 +169,25 @@ executionRouter.get('/:centerId/fire-trials/:fireTrialId/execution/shot-measurem
   });
 });
 
-executionRouter.post('/:centerId/fire-trials/:fireTrialId/execution/calibry-calculation', (req, res) => {
-  const calculation = recalculateCalibryCalculation(req.params['fireTrialId']);
-  res.status(200).json(calculation);
+executionRouter.post('/:centerId/fire-trials/:fireTrialId/execution/calibry-calculation', async (req, res, next) => {
+  const procedure = req.query['procedure'];
+  if (procedure !== undefined && procedure !== 'CET_SEG_VEL' && procedure !== 'CET_MAO') {
+    res.status(400).json({ title: 'Invalid Calibry procedure', status: 400 });
+    return;
+  }
+  try {
+    const calculations = await recalculateCalibryCalculation(req.params['fireTrialId'], procedure, {
+      force: req.query['force'] === 'true',
+      simulateError: req.query['error'] === 'true',
+    });
+    res.status(200).json(calculations);
+  } catch (error) {
+    if (error instanceof CalibryCalculationConflict) {
+      res.status(409).json({ title: error.message, status: 409 });
+      return;
+    }
+    next(error);
+  }
 });
 
 executionRouter.get('/:centerId/fire-trials/:fireTrialId/execution/propellant-charge-adjustment', (_req, res) => {
@@ -900,7 +917,15 @@ executionRouter.get(
       shotId: string;
     };
 
-    res.status(200).json(getShotJltMao(fireTrialId, seriesId, shotId));
+    try {
+      res.status(200).json(getShotJltMao(fireTrialId, seriesId, shotId));
+    } catch (error) {
+      res.status(404).json({
+        title: 'Not Found',
+        status: 404,
+        detail: error instanceof Error ? error.message : 'Shot not found',
+      });
+    }
   },
 );
 

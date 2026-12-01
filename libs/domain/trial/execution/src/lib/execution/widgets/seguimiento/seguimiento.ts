@@ -536,7 +536,7 @@ export class SeguimientoWidget extends BaseFormWidgetComponent {
     if (!this.canShowCalibryControls() || !fireTrialId) {
       return;
     }
-    void this.#store.recalculateCalibryCalculation(fireTrialId);
+    void this.#store.recalculateCalibryCalculation(fireTrialId, 'CET_SEG_VEL');
   }
 
   protected setActiveTab(tab: SeguimientoTab): void {

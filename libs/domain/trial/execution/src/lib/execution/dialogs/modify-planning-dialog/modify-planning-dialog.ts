@@ -2,7 +2,7 @@ import { Component, type OnInit, computed, inject, signal } from '@angular/core'
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
-import { type MatTabChangeEvent, MatTabsModule } from '@angular/material/tabs';
+import { MatTabsModule } from '@angular/material/tabs';
 import { injectTrialShots } from '@intaqalab/data-access-planning';
 import {
   FeaturePlanningGeneralDataShellComponent,
@@ -60,7 +60,7 @@ import { PlanningChangeDetector } from './planning-change-detector';
       </header>
 
       <div class="flex-1 min-h-0 flex flex-col px-6 pb-4 overflow-hidden">
-        <mat-tab-group class="flex-1 min-h-0" (selectedTabChange)="onTabChange($event.index)">
+        <mat-tab-group class="flex-1 min-h-0">
           <mat-tab [label]="'TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.TAB_PLANNING' | translate">
             <div class="h-full min-w-0 overflow-y-auto pt-2">
               <inta-feature-planning-general-data-shell
@@ -96,12 +96,14 @@ import { PlanningChangeDetector } from './planning-change-detector';
               [hasPendingModifications]="hasPendingModifications()"
               [isSaving]="isSaving()"
               [isLoading]="isLoading()"
+              [isLoadError]="hasLoadError()"
               [canSave]="canSave()"
               [canRetry]="canRetry()"
               [errorMessage]="error()"
               (classificationChange)="onClassificationChange($event)"
               (includeChange)="onIncludeChange($event)"
               (saveChanges)="onSaveChanges()"
+              (retryLoadChanges)="reloadChanges()"
             />
           </mat-tab>
         </mat-tab-group>
@@ -146,18 +148,13 @@ export class ModifyPlanningDialog implements OnInit {
   );
   protected readonly isSaving = computed(() => this.#changesStore.isSaving());
   protected readonly isLoading = computed(() => this.#changesStore.isLoading());
+  protected readonly hasLoadError = computed(() => this.#changesStore.changesError() !== null);
   protected readonly canSave = computed(() => this.#changesStore.canSave());
   protected readonly canRetry = computed(() => this.#changesStore.savePhase() === 'recovery-required');
-  protected readonly error = computed(
-    () =>
-      this.#changesStore.error() ??
-      (this.#changesStore.changesError() ? 'TRIAL_EXECUTION.PLANNING_MODIFICATION.MESSAGES.LOAD_ERROR' : null),
-  );
+  protected readonly error = computed(() => this.#changesStore.error());
 
-  onTabChange(index: number): void {
-    if (index === 1) {
-      this.#changesStore.load(this.#data.fireTrialId);
-    }
+  reloadChanges(): void {
+    this.#changesStore.reload();
   }
 
   ngOnInit(): void {

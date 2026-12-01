@@ -1,14 +1,16 @@
-/* eslint-disable @typescript-eslint/no-empty-function */
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import type { Provider } from '@angular/core';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSelectHarness } from '@angular/material/select/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
-import { PlanningConditionsService, PlanningMunitionsService } from '@intaqalab/data-access-planning';
-import { AngleUnitEnum, type TrialCreateModifyForm, TrialStatus } from '@intaqalab/models';
+import { AuthService, Role } from '@intaqalab/core';
+import { PlanningSeriesService } from '@intaqalab/data-access-planning';
+import { TimeUnitEnum, type TrialCreateModifyForm, TrialStatus } from '@intaqalab/models';
+import { type AppLocale, LOCALE_SIGNAL } from '@intaqalab/utils';
 import { patchState } from '@ngrx/signals';
 import { unprotected } from '@ngrx/signals/testing';
 import { provideTranslateService } from '@ngx-translate/core';
@@ -18,19 +20,23 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ExecutionStore } from '../../../+state/execution.store';
-import { PlanningFuseService, ShotJltMaoService } from '../../../data-access';
-import { ExecutionService } from '../../../services/execution.service';
+import {
+  CalibryCalculationService,
+  ExecutionStateService,
+  PlanningFuseService,
+  ShotJltMaoService,
+} from '../../../data-access';
 import type { ShotJltMaoResponse } from '../../models/shot-jlt-mao.models';
+import { JltMaoAngleUnitEnum as AngleUnitEnum } from '../../models/shot-jlt-mao.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { JltMao } from './jlt-mao';
 
 const mockWidgetStateService = {
-  updateWidgetFormState: () => {},
-  addWidget: () => {},
+  updateWidgetFormState: vi.fn(),
+  addWidget: vi.fn(),
   placedWidgets: () => [],
   saveSuccessCount: signal(0),
 };
-
 const inProgressTrialForm: TrialCreateModifyForm = {
   code: 'TRIAL-1',
   hasAssociatedTrial: false,
@@ -49,9 +55,9 @@ const inProgressTrialForm: TrialCreateModifyForm = {
 };
 
 describe('JltMao', () => {
-  const renderWidget = async (widgetId = 'test-jlt-mao') => {
+  const renderWidget = async (providers: Provider[] = []) => {
     const view = await render(JltMao, {
-      componentInputs: { widgetId },
+      componentInputs: { widgetId: 'test-jlt-mao' },
       providers: [
         provideTestingEnvironment(),
         provideHttpClient(),
@@ -59,642 +65,400 @@ describe('JltMao', () => {
         { provide: WidgetStateService, useValue: mockWidgetStateService },
         ExecutionStore,
         provideTranslateService(),
+        ...providers,
       ],
     });
-    // Se parchea el estado directamente para no disparar GETs que dejarían
-    // peticiones pendientes y bloquearían la estabilización de los harness.
     patchState(unprotected(TestBed.inject(ExecutionStore)), { fireTrial: inProgressTrialForm });
     return view;
   };
 
-  it('renders without errors', async () => {
-    await renderWidget();
+  it('renders without errors and starts clean', async () => {
+    const { fixture } = await renderWidget();
     expect(
       screen.getByRole('heading', { level: 3, name: 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TITLE' }),
     ).toBeInTheDocument();
-  });
-
-  it('formState starts clean (not dirty)', async () => {
-    const { fixture } = await renderWidget();
     expect(fixture.componentInstance.formState().dirty).toBe(false);
-    expect(fixture.componentInstance.formState().widgetId).toBe('test-jlt-mao');
   });
 
-  it('saveForm persists data to the store', async () => {
+  it('disables JLT MAO header inputs for FIRED shots', async () => {
+    const { fixture } = await renderWidget();
+    fixture.componentInstance.onSerieSelected('series');
+    fixture.componentInstance.onDisparoSelected('fired');
+    TestBed.inject(ExecutionStateService).executionProgressResource.set({
+      series: [
+        {
+          seriesId: 'series',
+          shots: [{ shotId: 'fired', status: 'FIRED', updatedAt: '' }],
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    expect(screen.getByPlaceholderText('TRIAL_EXECUTION.WIDGETS.JLT_MAO.TTN_PLACEHOLDER')).toBeDisabled();
+  });
+
+  it('shows a loading skeleton while selected shot data is being fetched', async () => {
     const { fixture } = await renderWidget();
     const store = TestBed.inject(ExecutionStore);
-    await fixture.componentInstance.saveForm();
-    expect(store.jltMao()).toBeDefined();
+    let resolveFetch: ((response: ShotJltMaoResponse) => void) | undefined;
+    const pendingFetch = new Promise<ShotJltMaoResponse>((resolve) => {
+      resolveFetch = resolve;
+    });
+    vi.spyOn(TestBed.inject(ShotJltMaoService), 'fetchShotJltMao').mockReturnValue(pendingFetch);
+    patchState(unprotected(store), { fireTrialId: 'trial-loading' });
+    fixture.componentInstance['formModel'].set({ serie: 'series-1', disparo: 'shot-1', piqueta: null });
+    fixture.componentInstance.onDisparoSelected('shot-1');
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance['isLoading']()).toBe(true);
+    expect(
+      screen.queryByRole('heading', { level: 3, name: 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TITLE' }),
+    ).not.toBeInTheDocument();
+
+    if (!resolveFetch) {
+      throw new Error('Expected selected-shot request to be pending');
+    }
+    resolveFetch({ jltMaoData: { theoreticalInitialVelocity: 812 } });
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(fixture.componentInstance['isLoading']()).toBe(false);
+      expect(
+        screen.getByRole('heading', { level: 3, name: 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TITLE' }),
+      ).toBeInTheDocument();
+    });
   });
 
-  it('resetForm restores values from the store', async () => {
+  it('shows a translated load error and retries selected shot data', async () => {
     const { fixture } = await renderWidget();
-    fixture.componentInstance.resetForm();
-    const stored = TestBed.inject(ExecutionStore).jltMao();
-    // After reset, serie should match the store
-    expect(fixture.componentInstance['formModel']().serie).toBe(stored.serie);
-  });
-
-  it('calls fetchShotJltMao on load when trialId, serie and shot are present', async () => {
-    const { fixture } = await renderWidget();
-    const execService = TestBed.inject(ShotJltMaoService);
     const store = TestBed.inject(ExecutionStore);
-    const fetchSpy = vi.spyOn(execService, 'fetchShotJltMao').mockResolvedValue({
+    const fetch = vi
+      .spyOn(TestBed.inject(ShotJltMaoService), 'fetchShotJltMao')
+      .mockRejectedValue(new Error('Request failed'));
+    patchState(unprotected(store), { fireTrialId: 'trial-error' });
+    fixture.componentInstance['formModel'].set({ serie: 'series-1', disparo: 'shot-1', piqueta: null });
+    fixture.componentInstance.onDisparoSelected('shot-1');
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(
+        screen.getByRole('heading', { name: 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.LOAD_ERROR_TITLE' }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText('TRIAL_EXECUTION.WIDGETS.JLT_MAO.LOAD_ERROR_DETAIL')).toBeInTheDocument();
+
+    fetch.mockResolvedValue({ jltMaoData: { theoreticalInitialVelocity: 812 } });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RELOAD' }));
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(
+        screen.getByRole('heading', { level: 3, name: 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TITLE' }),
+      ).toBeInTheDocument();
+    });
+    expect(fetch).toHaveBeenCalledWith('trial-error', 'series-1', 'shot-1');
+  });
+
+  it('does not expose a Calibry refresh action or reload the selected shot when recalculation completes', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    patchState(unprotected(store), { fireTrialId: 'trial-calibry' });
+    fixture.componentInstance['formModel'].set({ serie: 'series-1', disparo: 'shot-1', piqueta: null });
+    const fetch = vi.spyOn(TestBed.inject(ShotJltMaoService), 'fetchShotJltMao').mockResolvedValue({
+      jltMaoData: { theoreticalInitialVelocity: 812.3456789 },
+    });
+    vi.spyOn(TestBed.inject(CalibryCalculationService), 'recalculateCalibryCalculation').mockResolvedValue({
+      procedure: 'CET_MAO',
+      status: 'UP_TO_DATE',
+    });
+    await store.recalculateCalibryCalculation('trial-calibry', 'CET_MAO');
+    fixture.detectChanges();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole('button', { name: 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RECALCULATE_CALIBRY' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows HTTP 200 Calibry errors without reloading the shot', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    TestBed.inject(AuthService).setRoles([Role.INTAQALAB_ADMIN]);
+    patchState(unprotected(store), { fireTrialId: 'trial-calibry' });
+    const fetch = vi.spyOn(TestBed.inject(ShotJltMaoService), 'fetchShotJltMao');
+    vi.spyOn(TestBed.inject(CalibryCalculationService), 'recalculateCalibryCalculation').mockResolvedValue({
+      procedure: 'CET_MAO',
+      status: 'ERROR',
+      error: { code: 'CALIBRY_UNAVAILABLE', message: 'Calibry unavailable' },
+    });
+    await store.recalculateCalibryCalculation('trial-calibry', 'CET_MAO');
+    fixture.detectChanges();
+    expect(screen.getByRole('alert')).toHaveTextContent('Calibry unavailable');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('uses backend flags and Calibry results without querying Planning fuse data', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const fuse = vi.spyOn(TestBed.inject(PlanningFuseService), 'fetchPlanningFuseGraduation');
+    store.applyShotJltMaoResponse({
       jltMaoData: {
-        numericFiringTable: 'TTN-123',
-        theoreticalInitialVelocity: 850,
+        lineOfFireOrientation: 15.123456789,
+        lineOfFireOrientationUnit: AngleUnitEnum.DEGREES,
+        lineOfFireOrientationReadOnly: true,
+        shootingAngle: 0,
+        shootingAngleReadOnly: true,
+        shootingAngleUnit: AngleUnitEnum.RAD,
+        fuseGraduation: 3.46,
+        fuseGraduationReadOnly: true,
+        picketId: 21250,
+      },
+      calibryResult: {
+        picketBearing: -3054.652735081932,
+        picketBearingUnit: AngleUnitEnum.MILS,
+        calculatedAngularDifference: 545.347264918068,
       },
     });
-
-    store.setFireTrialId('trial-123');
-    fixture.componentInstance.onSerieSelected('s-1');
-    fixture.componentInstance.onDisparoSelected('d-1');
-
-    await vi.waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith('trial-123', 's-1', 'd-1');
-    });
-  });
-
-  it('does not load shot data before series and shot IDs are available, then loads the active shot', async () => {
-    const { fixture } = await renderWidget();
-    const service = TestBed.inject(ShotJltMaoService);
-    const fuseService = TestBed.inject(PlanningFuseService);
-    const store = TestBed.inject(ExecutionStore);
-    const fetchSpy = vi.spyOn(service, 'fetchShotJltMao').mockResolvedValue({});
-    const plannedFuseGraduationSpy = vi.spyOn(fuseService, 'fetchPlanningFuseGraduation').mockResolvedValue(12);
-
-    store.setFireTrialId('trial-123');
-    TestBed.tick();
-
-    expect(fixture.componentInstance['formModel']().serie).toBeNull();
-    expect(fixture.componentInstance['formModel']().disparo).toBeNull();
-    expect(fetchSpy).not.toHaveBeenCalled();
-
-    store.setOptimisticActiveShot('initial-series-id', 'assigned-shot-id');
-    TestBed.tick();
-
-    await vi.waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith('trial-123', 'initial-series-id', 'assigned-shot-id');
-      expect(plannedFuseGraduationSpy).toHaveBeenCalledWith('trial-123', 'initial-series-id', 'assigned-shot-id');
-      expect(fixture.componentInstance['graduacionEspoletaField']()?.value).toBe('12');
-      expect(fixture.componentInstance['velocidadInicialField']()).toBeNull();
-      expect(fixture.componentInstance['anguloTiroField']()).toBeNull();
-    });
-  });
-
-  it('posts the selected bulk values to all shots in selected planning series', async () => {
-    const result = {
-      action: 'apply' as const,
-      series: ['series-1', 'series-2'],
-      velocidadInicial: { value: '810', unit: 'm/s' },
-    };
-    const dialogOpen = vi.fn().mockReturnValue({ afterClosed: () => of(result) });
-    const { fixture } = await render(JltMao, {
-      componentInputs: { widgetId: 'test-jlt-mao' },
-      providers: [
-        provideTestingEnvironment(),
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: WidgetStateService, useValue: mockWidgetStateService },
-        { provide: MatDialog, useValue: { open: dialogOpen } },
-        ExecutionStore,
-        provideTranslateService(),
-      ],
-    });
-    const store = TestBed.inject(ExecutionStore);
-    const executionService = TestBed.inject(ShotJltMaoService);
-    const fuseService = TestBed.inject(PlanningFuseService);
-    const httpMock = TestBed.inject(HttpTestingController);
-    const conditionsService = TestBed.inject(PlanningConditionsService);
-    const munitionsService = TestBed.inject(PlanningMunitionsService);
-    vi.spyOn(munitionsService, 'fetchMunitions').mockResolvedValue({
-      series: [
-        { seriesId: 'series-1', seriesName: 'Series 1', configurations: [] },
-        { seriesId: 'series-2', seriesName: 'Series 2', configurations: [] },
-      ],
-    });
-    vi.spyOn(executionService, 'fetchShotJltMao').mockResolvedValue(null as unknown as ShotJltMaoResponse);
-    vi.spyOn(fuseService, 'fetchPlanningFuseGraduation').mockResolvedValue(null);
-    const bulkSpy = vi.spyOn(executionService, 'bulkConfigureJltMao').mockResolvedValue({
-      updatedShotIds: ['shot-1', 'shot-2'],
-    });
-
-    store.setFireTrialId('trial-123');
-    TestBed.tick();
-    const planningSeriesRequest = httpMock.expectOne((request) => request.url.endsWith('/planning/series'));
-    planningSeriesRequest.flush([
-      { id: 'series-1', name: 'Series 1', shots: [{ id: 'shot-1' }, { id: 'shot-2' }] },
-      { id: 'series-2', name: 'Series 2', shots: [{ id: 'shot-3' }, { id: 'shot-4' }] },
-    ]);
-    TestBed.tick();
-    conditionsService.load('trial-123');
-    httpMock
-      .expectOne((request) => request.url.endsWith('/planning/conditions'))
-      .flush({
-        series: [
-          { seriesId: 'series-1', shots: [{ shotId: 'shot-1' }, { shotId: 'shot-2' }] },
-          { seriesId: 'series-2', shots: [{ shotId: 'shot-3' }, { shotId: 'shot-4' }] },
-        ],
-      });
-    TestBed.tick();
-
-    await fixture.componentInstance.openMassConfig();
-
-    expect(bulkSpy).toHaveBeenCalledWith('trial-123', {
-      assignedShotIds: ['shot-1', 'shot-2', 'shot-3', 'shot-4'],
-      theoreticalInitialVelocity: 810,
-    });
-  });
-
-  it('rejects bulk configuration when planned munition applies only to some shots in a series', async () => {
-    const dialogResult = {
-      action: 'apply' as const,
-      series: ['series-1', 'series-2'],
-      velocidadInicial: { value: '810', unit: 'm/s' },
-    };
-    const dialogOpen = vi.fn().mockReturnValue({ afterClosed: () => of(dialogResult) });
-    const { fixture } = await render(JltMao, {
-      componentInputs: { widgetId: 'test-jlt-mao' },
-      providers: [
-        provideTestingEnvironment(),
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: WidgetStateService, useValue: mockWidgetStateService },
-        { provide: MatDialog, useValue: { open: dialogOpen } },
-        ExecutionStore,
-        provideTranslateService(),
-      ],
-    });
-    const store = TestBed.inject(ExecutionStore);
-    const executionService = TestBed.inject(ExecutionService);
-    const httpMock = TestBed.inject(HttpTestingController);
-    const conditionsService = TestBed.inject(PlanningConditionsService);
-    const munitionsService = TestBed.inject(PlanningMunitionsService);
-    vi.spyOn(munitionsService, 'fetchMunitions').mockResolvedValue({
-      series: [
-        {
-          seriesId: 'series-1',
-          seriesName: 'Series 1',
-          configurations: [
-            {
-              id: 'config-shot-1',
-              seriesId: 'series-1',
-              denomination: null,
-              components: [],
-              assignedShotIds: ['shot-1'],
-            },
-          ],
-        },
-        { seriesId: 'series-2', seriesName: 'Series 2', configurations: [] },
-      ],
-    });
-    vi.spyOn(executionService, 'fetchShotJltMao').mockResolvedValue(null as unknown as ShotJltMaoResponse);
-    vi.spyOn(executionService, 'fetchPlanningFuseGraduation').mockResolvedValue(null);
-    const bulkSpy = vi.spyOn(executionService, 'bulkConfigureJltMao').mockResolvedValue({ updatedShotIds: [] });
-
-    store.setFireTrialId('trial-123');
-    TestBed.tick();
-    httpMock
-      .expectOne((request) => request.url.endsWith('/planning/series'))
-      .flush([
-        {
-          id: 'series-1',
-          name: 'Series 1',
-          shots: [{ id: 'shot-1' }, { id: 'shot-2' }],
-        },
-        {
-          id: 'series-2',
-          name: 'Series 2',
-          shots: [{ id: 'shot-3' }, { id: 'shot-4' }],
-        },
-      ]);
-    TestBed.tick();
-    conditionsService.load('trial-123');
-    httpMock
-      .expectOne((request) => request.url.endsWith('/planning/conditions'))
-      .flush({
-        series: [
-          { seriesId: 'series-1', shots: [{ shotId: 'shot-1' }, { shotId: 'shot-2' }] },
-          { seriesId: 'series-2', shots: [{ shotId: 'shot-3' }, { shotId: 'shot-4' }] },
-        ],
-      });
-    TestBed.tick();
-
-    await fixture.componentInstance.openMassConfig();
-
-    expect(dialogOpen).toHaveBeenCalledOnce();
-    expect(bulkSpy).not.toHaveBeenCalled();
-  });
-
-  it('applies calculated OLT only to shots from series without planned orientation', async () => {
-    const dialogResult = {
-      action: 'apply' as const,
-      series: ['series-1', 'series-2'],
-      velocidadInicial: { value: '810', unit: 'm/s' },
-      diferenciaAngular: { value: '20', unit: 'oo' },
-      orientation: { seriesIds: ['series-1'], lineOfFireOrientation: 250 },
-    };
-    const dialogOpen = vi.fn().mockReturnValue({ afterClosed: () => of(dialogResult) });
-    const { fixture } = await render(JltMao, {
-      componentInputs: { widgetId: 'test-jlt-mao' },
-      providers: [
-        provideTestingEnvironment(),
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: WidgetStateService, useValue: mockWidgetStateService },
-        { provide: MatDialog, useValue: { open: dialogOpen } },
-        ExecutionStore,
-        provideTranslateService(),
-      ],
-    });
-    const store = TestBed.inject(ExecutionStore);
-    const executionService = TestBed.inject(ShotJltMaoService);
-    const fuseService = TestBed.inject(PlanningFuseService);
-    const httpMock = TestBed.inject(HttpTestingController);
-    const conditionsService = TestBed.inject(PlanningConditionsService);
-    const munitionsService = TestBed.inject(PlanningMunitionsService);
-    vi.spyOn(munitionsService, 'fetchMunitions').mockResolvedValue({
-      series: [
-        { seriesId: 'series-1', seriesName: 'Series 1', configurations: [] },
-        { seriesId: 'series-2', seriesName: 'Series 2', configurations: [] },
-      ],
-    });
-    vi.spyOn(executionService, 'fetchShotJltMao').mockResolvedValue(null as unknown as ShotJltMaoResponse);
-    vi.spyOn(fuseService, 'fetchPlanningFuseGraduation').mockResolvedValue(null);
-    const bulkSpy = vi.spyOn(executionService, 'bulkConfigureJltMao').mockResolvedValue({
-      updatedShotIds: ['shot-1', 'shot-2', 'shot-3'],
-    });
-
-    store.setFireTrialId('trial-123');
-    TestBed.tick();
-    httpMock
-      .expectOne((request) => request.url.endsWith('/planning/series'))
-      .flush([
-        { id: 'series-1', name: 'Series 1', shots: [{ id: 'shot-1' }, { id: 'shot-2' }] },
-        { id: 'series-2', name: 'Series 2', shots: [{ id: 'shot-3' }, { id: 'shot-4' }] },
-      ]);
-    TestBed.tick();
-    conditionsService.load('trial-123');
-    httpMock
-      .expectOne((request) => request.url.endsWith('/planning/conditions'))
-      .flush({
-        series: [
-          { seriesId: 'series-1', shots: [{ shotId: 'shot-1' }, { shotId: 'shot-2' }] },
-          { seriesId: 'series-2', shots: [{ shotId: 'shot-3' }, { shotId: 'shot-4' }] },
-        ],
-      });
-    TestBed.tick();
-
-    await fixture.componentInstance.openMassConfig();
-
-    expect(bulkSpy).toHaveBeenNthCalledWith(1, 'trial-123', {
-      assignedShotIds: ['shot-3', 'shot-4'],
-      theoreticalInitialVelocity: 810,
-    });
-    expect(bulkSpy).toHaveBeenNthCalledWith(2, 'trial-123', {
-      assignedShotIds: ['shot-1', 'shot-2'],
-      lineOfFireOrientation: 250,
-      theoreticalInitialVelocity: 810,
-      angularDifference: 20,
-    });
-  });
-
-  it('makes OLT read-only and clears OLT when a stake is selected', async () => {
-    const { fixture } = await renderWidget();
-    const component = fixture.componentInstance;
-
-    component.onOltChanged({ value: '120', unit: AngleUnitEnum.MILS });
-    expect(component['piquetaDisabled']()).toBe(true);
-    expect(component['angularDifferenceReadOnly']()).toBe(true);
-
-    component.onOltChanged(null);
-    component.onPiquetaSelected('piq-01');
-
-    expect(component['oltField']()).toBeNull();
-    expect(component['oltReadOnly']()).toBe(true);
-    expect(component['angularDifferenceReadOnly']()).toBe(false);
-  });
-
-  it('selecting a stake through the UI makes OLT read-only and keeps angular difference editable', async () => {
-    const { fixture } = await renderWidget();
-    const component = fixture.componentInstance;
-    const loader = TestbedHarnessEnvironment.loader(fixture);
-    const selects = await loader.getAllHarnesses(MatSelectHarness);
-    const piquetaSelect = selects[3];
-    if (!piquetaSelect) throw new Error('Piqueta selector was not rendered');
-
-    expect(await piquetaSelect.isDisabled()).toBe(false);
-    await piquetaSelect.open();
-    await userEvent.setup().click(screen.getByText('Piqueta P1 (Principal)'));
+    fixture.componentInstance.resetForm();
     fixture.detectChanges();
-
-    expect(component['formModel']().piqueta).toBe('piqueta-p1');
-    expect(component['oltReadOnly']()).toBe(true);
-    expect(component['angularDifferenceReadOnly']()).toBe(false);
-  });
-
-  it('entering a manual OLT disables the stake selector and calculates angular difference', async () => {
-    const { fixture } = await renderWidget();
     const component = fixture.componentInstance;
-    const loader = TestbedHarnessEnvironment.loader(fixture);
-    const selects = await loader.getAllHarnesses(MatSelectHarness);
-    const oltUnitSelect = selects[2];
-    if (!oltUnitSelect) throw new Error('OLT unit selector was not rendered');
-    expect(await oltUnitSelect.isDisabled()).toBe(false);
-    const piquetaSelect = selects[3];
-    if (!piquetaSelect) throw new Error('Piqueta selector was not rendered');
-
-    component.onOltChanged({ value: '120', unit: AngleUnitEnum.MILS });
-    fixture.detectChanges();
-
-    expect(await piquetaSelect.isDisabled()).toBe(true);
-    expect(component['oltReadOnly']()).toBe(false);
-    expect(component['angularDifferenceReadOnly']()).toBe(true);
-  });
-
-  it('uses planned OLT and calculates read-only angular difference', async () => {
-    const { fixture } = await renderWidget();
-    const component = fixture.componentInstance;
-    const httpMock = TestBed.inject(HttpTestingController);
-
-    component.onSerieSelected('series-1');
-    component.onDisparoSelected('shot-1');
-    TestBed.inject(PlanningConditionsService).load('trial-123');
-    TestBed.tick();
-
-    const request = httpMock.expectOne((req) => req.url.endsWith('/fire-trials/trial-123/planning/conditions'));
-    request.flush({
-      units: { orientation: AngleUnitEnum.DEGREES },
-      series: [
-        {
-          seriesId: 'series-1',
-          shots: [{ shotId: 'shot-1', orientation: 15 }],
-        },
-      ],
-    });
-
-    await vi.waitFor(() => expect(component['plannedOlt']()).toBeCloseTo(266.667, 3));
-    expect(component['oltDisplayField']()).toEqual({ value: '15', unit: AngleUnitEnum.DEGREES });
-    component.onOltChanged({ value: '15', unit: AngleUnitEnum.MILS });
-    expect(component['oltDisplayField']()?.unit).toBe(AngleUnitEnum.MILS);
-    expect(Number(component['oltDisplayField']()?.value)).toBeCloseTo(266.667, 3);
-    fixture.detectChanges();
-    const loader = TestbedHarnessEnvironment.loader(fixture);
-    const selects = await loader.getAllHarnesses(MatSelectHarness);
-    const piquetaSelect = selects[3];
-    if (!piquetaSelect) throw new Error('Piqueta selector was not rendered');
-
-    expect(component['piquetaDisabled']()).toBe(true);
-    expect(await piquetaSelect.isDisabled()).toBe(true);
-    expect(component['angularDifferenceReadOnly']()).toBe(true);
-    expect(component['calculatedAngularDifference']()).toBe(0);
-  });
-
-  it('uses planned range and functioning height as read-only values', async () => {
-    const { fixture } = await renderWidget();
-    const component = fixture.componentInstance;
-    const httpMock = TestBed.inject(HttpTestingController);
-
-    component.onSerieSelected('series-1');
-    component.onDisparoSelected('shot-1');
-    TestBed.inject(PlanningConditionsService).load('trial-123');
-    TestBed.tick();
-
-    httpMock
-      .expectOne((request) => request.url.endsWith('/fire-trials/trial-123/planning/conditions'))
-      .flush({
-        units: { range: 'M', functioningHeight: 'M' },
-        series: [
-          {
-            seriesId: 'series-1',
-            shots: [{ shotId: 'shot-1', range: 149, functioningHeight: 200 }],
-          },
-        ],
-      });
-    TestBed.tick();
-
-    await vi.waitFor(() => expect(component['plannedRange']()).toBe(149));
-    expect(component['distanciaPiqueDisplayField']()).toEqual({ value: '149', unit: 'm' });
-    expect(component['alturaFuncionamientoDisplayField']()).toEqual({ value: '200', unit: 'm' });
-    expect(component['distanciaPiqueReadOnly']()).toBe(true);
-    expect(component['alturaFuncionamientoReadOnly']()).toBe(true);
-  });
-
-  it('uses planned shooting angle and fuse graduation when shot data has no values', async () => {
-    const { fixture } = await renderWidget();
-    const component = fixture.componentInstance;
-    const store = TestBed.inject(ExecutionStore);
-    const service = TestBed.inject(ShotJltMaoService);
-    const fuseService = TestBed.inject(PlanningFuseService);
-    const httpMock = TestBed.inject(HttpTestingController);
-    vi.spyOn(service, 'fetchShotJltMao').mockResolvedValue({
-      jltMaoData: { shootingAngle: null, fuseGraduation: null },
-    });
-    const plannedFuseGraduationSpy = vi.spyOn(fuseService, 'fetchPlanningFuseGraduation').mockResolvedValue(7.25);
-
-    store.setFireTrialId('trial-123');
-    TestBed.tick();
-    const conditionsRequest = httpMock.expectOne((request) => request.url.endsWith('/planning/conditions'));
-
-    component.onSerieSelected('series-1');
-    component.onDisparoSelected('shot-1');
-
-    await vi.waitFor(() => expect(Number(component['graduacionEspoletaField']()?.value)).toBe(7.25));
-    expect(plannedFuseGraduationSpy).toHaveBeenCalledWith('trial-123', 'series-1', 'shot-1');
-
-    conditionsRequest.flush({
-      units: { shootingAngle: AngleUnitEnum.DEGREES },
-      series: [
-        {
-          seriesId: 'series-1',
-          shots: [{ shotId: 'shot-1', shootingAngle: 15 }],
-        },
-      ],
-    });
-    TestBed.tick();
-
-    await vi.waitFor(() => expect(Number(component['anguloTiroField']()?.value)).toBeCloseTo(266.667, 3));
+    expect(component['oltDisplayField']()).toEqual({ value: '15.123456789', unit: AngleUnitEnum.DEGREES });
+    expect(component['angularDifferenceDisplayField']()?.value).toBe('545.347264918068');
     expect(component['anguloTiroReadOnly']()).toBe(true);
     expect(component['graduacionEspoletaReadOnly']()).toBe(true);
+    expect(component.formState().dirty).toBe(false);
+    const picket = await TestbedHarnessEnvironment.loader(fixture).getHarness(
+      MatSelectHarness.with({
+        label: 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.PIQUETA_LABEL',
+      }),
+    );
+    expect(await picket.isDisabled()).toBe(true);
+    component.onOltChanged({ value: '40', unit: AngleUnitEnum.MILS });
+    component.onOltChanged({ value: '40', unit: AngleUnitEnum.MILS });
+    expect(component.formState().dirty).toBe(false);
+    expect(fuse).not.toHaveBeenCalled();
   });
 
-  it('disables fuse graduation when it is returned by the shot endpoint', async () => {
+  it('keeps returned manual values editable and resets missing data between shots', async () => {
     const { fixture } = await renderWidget();
-    const component = fixture.componentInstance;
     const store = TestBed.inject(ExecutionStore);
-    const service = TestBed.inject(ShotJltMaoService);
-    const fuseService = TestBed.inject(PlanningFuseService);
-    const httpMock = TestBed.inject(HttpTestingController);
-    vi.spyOn(service, 'fetchShotJltMao').mockResolvedValue({
-      jltMaoData: { fuseGraduation: 9.5 },
-    });
-    vi.spyOn(fuseService, 'fetchPlanningFuseGraduation').mockResolvedValue(null);
-
-    store.setFireTrialId('trial-123');
-    TestBed.tick();
-    httpMock.expectOne((request) => request.url.endsWith('/planning/conditions')).flush({ series: [] });
-    TestBed.tick();
-    component.onSerieSelected('series-1');
-    component.onDisparoSelected('shot-1');
-
-    await vi.waitFor(() => {
-      expect(component['remoteFuseGraduation']()).toBe(9.5);
-      expect(component['graduacionEspoletaField']()?.value).toBe('9.5');
-      expect(component['graduacionEspoletaReadOnly']()).toBe(true);
-    });
+    vi.spyOn(TestBed.inject(ShotJltMaoService), 'fetchShotJltMao')
+      .mockResolvedValueOnce({
+        jltMaoData: { shootingAngle: 3.46, fuseGraduation: 0, theoreticalInitialVelocity: 812 },
+      })
+      .mockResolvedValueOnce({ jltMaoData: null, calibryResult: null });
+    patchState(unprotected(store), { fireTrialId: 'trial-123' });
+    fixture.componentInstance['formModel'].set({ serie: 'series', disparo: 'one', piqueta: null });
+    fixture.componentInstance.onDisparoSelected('one');
+    await vi.waitFor(() => expect(store.jltMao().anguloTiro).toBe(3.46));
+    expect(fixture.componentInstance['anguloTiroReadOnly']()).toBe(false);
+    expect(fixture.componentInstance['graduacionEspoletaReadOnly']()).toBe(false);
+    fixture.componentInstance.onDisparoSelected('two');
+    await vi.waitFor(() => expect(store.jltMao().remote?.jltMaoData).toBeNull());
+    expect(fixture.componentInstance['velocidadInicialField']()).toBeNull();
+    expect(fixture.componentInstance['graduacionEspoletaField']()).toBeNull();
+    expect(fixture.componentInstance.formState().dirty).toBe(false);
   });
 
-  it('disables fuse graduation when it is returned by planning conditions', async () => {
+  it('omits all locked fields and units from PUT and applies its authoritative response', async () => {
     const { fixture } = await renderWidget();
-    const component = fixture.componentInstance;
-    const service = TestBed.inject(ShotJltMaoService);
-    const fuseService = TestBed.inject(PlanningFuseService);
-    const httpMock = TestBed.inject(HttpTestingController);
-    vi.spyOn(service, 'fetchShotJltMao').mockResolvedValue({ jltMaoData: null });
-    vi.spyOn(fuseService, 'fetchPlanningFuseGraduation').mockResolvedValue(null);
-
-    TestBed.inject(ExecutionStore).setFireTrialId('trial-123');
-    TestBed.tick();
-    const conditionsRequest = httpMock.expectOne((request) => request.url.endsWith('/planning/conditions'));
-    component.onSerieSelected('series-1');
-    component.onDisparoSelected('shot-1');
-    conditionsRequest.flush({
-      series: [{ seriesId: 'series-1', shots: [{ shotId: 'shot-1', fuseGraduation: 8.25 }] }],
-    });
-    TestBed.tick();
-
-    await vi.waitFor(() => {
-      expect(component['conditionsFuseGraduation']()).toBe(8.25);
-      expect(component['graduacionEspoletaField']()?.value).toBe('8.25');
-      expect(component['graduacionEspoletaReadOnly']()).toBe(true);
-    });
-  });
-
-  it('disables OLT, shooting angle and fuse graduation when values come from planning backend', async () => {
-    const { fixture } = await renderWidget();
-    const component = fixture.componentInstance;
     const store = TestBed.inject(ExecutionStore);
-    const service = TestBed.inject(ShotJltMaoService);
-    const fuseService = TestBed.inject(PlanningFuseService);
-    const httpMock = TestBed.inject(HttpTestingController);
-
-    vi.spyOn(service, 'fetchShotJltMao').mockResolvedValue({
-      jltMaoData: null,
+    const response: ShotJltMaoResponse = {
+      jltMaoData: { lineOfFireOrientationReadOnly: true, shootingAngleReadOnly: true, fuseGraduationReadOnly: true },
+    };
+    store.updateJltMao({ serie: 'series', disparo: 'shot' });
+    store.applyShotJltMaoResponse(response);
+    fixture.componentInstance.resetForm();
+    patchState(unprotected(store), { fireTrialId: 'trial-123' });
+    fixture.componentInstance['velocidadInicialField'].set({ value: '812.345678901', unit: 'm/s' });
+    const update = vi.spyOn(TestBed.inject(ShotJltMaoService), 'updateShotJltMao').mockResolvedValue({
+      ...response,
+      jltMaoData: { ...response.jltMaoData, theoreticalInitialVelocity: 812.345678901 },
     });
-    vi.spyOn(fuseService, 'fetchPlanningFuseGraduation').mockResolvedValue(10.5);
+    await fixture.componentInstance.saveForm();
+    const body = update.mock.calls[0]?.[3];
+    expect(body).toBeDefined();
+    for (const key of [
+      'shootingAngle',
+      'shootingAngleUnit',
+      'lineOfFireOrientation',
+      'lineOfFireOrientationUnit',
+      'fuseGraduation',
+      'fuseGraduationUnit',
+      'picketId',
+      'angularDifference',
+      'angularDifferenceUnit',
+    ]) {
+      expect(body).not.toHaveProperty(key);
+    }
+    expect(body?.theoreticalInitialVelocity).toBe(812.345678901);
+    expect(store.jltMao().velocidadInicialTeorica).toBe(812.345678901);
+    expect(fixture.componentInstance.formState().dirty).toBe(false);
+  });
 
-    store.setFireTrialId('trial-123');
+  it('excludes FIRED shots from bulk configuration targets', async () => {
+    const open = vi.fn().mockReturnValue({
+      afterClosed: () =>
+        of({
+          action: 'apply',
+          series: ['series'],
+          anguloTiro: { value: '5', unit: AngleUnitEnum.MILS },
+          velocidadInicial: { value: '812.345678901', unit: 'm/s' },
+          orientation: { lineOfFireOrientation: 600, seriesIds: ['series'] },
+          picketId: 21250,
+        }),
+    });
+    const { fixture } = await renderWidget([{ provide: MatDialog, useValue: { open } }]);
+    const service = TestBed.inject(ShotJltMaoService);
+    const store = TestBed.inject(ExecutionStore);
+    const fetch = vi.spyOn(service, 'fetchBulkShotJltMao').mockImplementation(async (_trial, _series, shot) => ({
+      jltMaoData: { shootingAngleReadOnly: shot === 'three', lineOfFireOrientationReadOnly: shot === 'three' },
+    }));
+    const bulk = vi.spyOn(service, 'bulkConfigureJltMao').mockResolvedValue({ updatedShotIds: ['one', 'two'] });
+    TestBed.inject(PlanningSeriesService).load('trial');
     TestBed.tick();
-    const conditionsRequest = httpMock.expectOne((request) => request.url.endsWith('/planning/conditions'));
-
-    component.onSerieSelected('series-1');
-    component.onDisparoSelected('shot-1');
-
-    conditionsRequest.flush({
-      units: { orientation: AngleUnitEnum.DEGREES, angle: AngleUnitEnum.DEGREES },
+    TestBed.inject(HttpTestingController)
+      .expectOne((req) => req.url.endsWith('/planning/series'))
+      .flush([{ id: 'series', name: 'Series', shots: [{ id: 'one' }, { id: 'two' }, { id: 'three' }] }]);
+    await vi.waitFor(() => expect(fixture.componentInstance['serieOptions']()).toHaveLength(1));
+    patchState(unprotected(store), { fireTrialId: 'trial' });
+    TestBed.inject(ExecutionStateService).executionProgressResource.set({
       series: [
         {
-          seriesId: 'series-1',
-          shots: [{ shotId: 'shot-1', orientation: 45, angle: 30 }],
-        },
-      ],
-    });
-    TestBed.tick();
-
-    await vi.waitFor(() => {
-      expect(component['plannedOlt']()).toBeCloseTo(800, 3);
-      expect(component['plannedShootingAngle']()).toBeCloseTo(533.333, 3);
-      expect(component['plannedFuseGraduation']()).toBe(10.5);
-    });
-
-    expect(component['oltReadOnly']()).toBe(true);
-    expect(component['anguloTiroReadOnly']()).toBe(true);
-    expect(component['graduacionEspoletaReadOnly']()).toBe(true);
-  });
-
-  it('keeps fields enabled when values do not come from planning backend and handles distinct shot values', async () => {
-    const { fixture } = await renderWidget();
-    const component = fixture.componentInstance;
-    const store = TestBed.inject(ExecutionStore);
-    const service = TestBed.inject(ShotJltMaoService);
-    const fuseService = TestBed.inject(PlanningFuseService);
-    const httpMock = TestBed.inject(HttpTestingController);
-
-    vi.spyOn(service, 'fetchShotJltMao').mockResolvedValue({
-      jltMaoData: null,
-    });
-    const fuseSpy = vi
-      .spyOn(fuseService, 'fetchPlanningFuseGraduation')
-      .mockImplementation(async (_trialId, _serieId, shotId) => (shotId === 'shot-1' ? 8 : null));
-
-    store.setFireTrialId('trial-123');
-    TestBed.tick();
-    const conditionsRequest = httpMock.expectOne((request) => request.url.endsWith('/planning/conditions'));
-
-    conditionsRequest.flush({
-      units: { orientation: AngleUnitEnum.DEGREES, angle: AngleUnitEnum.DEGREES },
-      series: [
-        {
-          seriesId: 'series-1',
+          seriesId: 'series',
           shots: [
-            { shotId: 'shot-1', orientation: 10, angle: 20 },
-            { shotId: 'shot-2', orientation: null, angle: null },
+            { shotId: 'one', status: 'ACTIVE', updatedAt: '' },
+            { shotId: 'two', status: 'FIRED', updatedAt: '' },
+            { shotId: 'three', status: 'PENDING', updatedAt: '' },
           ],
         },
       ],
     });
-    TestBed.tick();
-
-    // Select shot-1 with planned values
-    component.onSerieSelected('series-1');
-    component.onDisparoSelected('shot-1');
-
-    await vi.waitFor(() => {
-      expect(component['plannedOlt']()).toBeCloseTo(177.778, 3);
-      expect(component['plannedShootingAngle']()).toBeCloseTo(355.556, 3);
-      expect(component['plannedFuseGraduation']()).toBe(8);
-      expect(component['oltReadOnly']()).toBe(true);
-      expect(component['anguloTiroReadOnly']()).toBe(true);
-      expect(component['graduacionEspoletaReadOnly']()).toBe(true);
-    });
-
-    // Switch to shot-2 with NO planned values
-    component.onDisparoSelected('shot-2');
-
-    await vi.waitFor(() => {
-      expect(fuseSpy).toHaveBeenCalledWith('trial-123', 'series-1', 'shot-2');
-      expect(component['plannedOlt']()).toBeNull();
-      expect(component['plannedShootingAngle']()).toBeNull();
-      expect(component['plannedFuseGraduation']()).toBeNull();
-      expect(component['oltReadOnly']()).toBe(false);
-      expect(component['anguloTiroReadOnly']()).toBe(false);
-      expect(component['graduacionEspoletaReadOnly']()).toBe(false);
+    await fixture.componentInstance.openMassConfig();
+    expect(fetch).toHaveBeenCalledWith('trial', 'series', 'one');
+    expect(fetch).toHaveBeenCalledWith('trial', 'series', 'three');
+    expect(fetch).not.toHaveBeenCalledWith('trial', 'series', 'two');
+    expect(bulk).toHaveBeenCalledExactlyOnceWith('trial', {
+      assignedShotIds: ['one', 'three'],
+      theoreticalInitialVelocity: 812.345678901,
     });
   });
 
-  it('displays shot status as Pendiente when execution is not started', async () => {
-    const { fixture } = await render(JltMao, {
-      componentInputs: { widgetId: 'test-jlt-mao' },
-      providers: [
-        provideTestingEnvironment(),
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: WidgetStateService, useValue: mockWidgetStateService },
-        {
-          provide: ExecutionStore,
-          useFactory: () => {
-            const store = new ExecutionStore();
-            Object.defineProperty(store, 'isExecutionStarted', {
-              value: signal(false),
-            });
-            return store;
-          },
-        },
-        provideTranslateService(),
-      ],
-    });
+  it.each<{ locale: AppLocale; input: string }>([
+    { locale: 'es-ES', input: '3,46' },
+    { locale: 'en-US', input: '3.46' },
+  ])('saves exact numeric values after editing and repeated blur in $locale', async ({ locale, input }) => {
+    const { fixture } = await renderWidget([{ provide: LOCALE_SIGNAL, useValue: signal<AppLocale>(locale) }]);
+    const store = TestBed.inject(ExecutionStore);
+    store.updateJltMao({ serie: 'series', disparo: 'shot' });
+    store.applyShotJltMaoResponse({ jltMaoData: { theoreticalInitialVelocity: 812.345678901 } });
+    fixture.componentInstance.resetForm();
+    fixture.detectChanges();
+    const user = userEvent.setup();
+    const field = screen.getByPlaceholderText('TRIAL_EXECUTION.WIDGETS.JLT_MAO.VELOCIDAD_INICIAL_PLACEHOLDER');
+    await user.click(field);
+    await user.clear(field);
+    await user.type(field, input);
+    await user.tab();
+    await user.click(field);
+    await user.tab();
+    patchState(unprotected(store), { fireTrialId: 'trial' });
+    const update = vi
+      .spyOn(TestBed.inject(ShotJltMaoService), 'updateShotJltMao')
+      .mockResolvedValue({ jltMaoData: { theoreticalInitialVelocity: 3.46 } });
+    await fixture.componentInstance.saveForm();
+    expect(update.mock.calls[0]?.[3].theoreticalInitialVelocity).toBe(3.46);
+    expect(store.jltMao().velocidadInicialTeorica).toBe(3.46);
+    expect(fixture.componentInstance.formState().dirty).toBe(false);
 
-    expect(fixture.componentInstance['estadoDisparo']()).toBe('PENDIENTE');
-    expect(fixture.componentInstance['estadoLabel']()).toBe('Pendiente');
+    await user.click(field);
+    await user.clear(field);
+    await user.paste(locale === 'es-ES' ? '812,345678901' : '812.345678901');
+    await user.tab();
+    await user.click(field);
+    await user.tab();
+    update.mockResolvedValue({ jltMaoData: { theoreticalInitialVelocity: 812.345678901 } });
+    await fixture.componentInstance.saveForm();
+    expect(update.mock.lastCall?.[3].theoreticalInitialVelocity).toBe(812.345678901);
+  });
+
+  it('keeps edits dirty and does not update the radar when PUT fails', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    store.updateJltMao({ serie: 'series', disparo: 'shot' });
+    fixture.componentInstance.resetForm();
+    patchState(unprotected(store), { fireTrialId: 'trial' });
+    fixture.componentInstance['velocidadInicialField'].set({ value: '800.123456789', unit: 'm/s' });
+    const radar = vi.spyOn(store, 'updateRadarTrayectographyMaoData');
+    vi.spyOn(TestBed.inject(ShotJltMaoService), 'updateShotJltMao').mockRejectedValue(new Error('PUT failed'));
+    await expect(fixture.componentInstance.saveForm()).rejects.toThrow('PUT failed');
+    expect(radar).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.formState().dirty).toBe(true);
+    expect(store.jltMao().velocidadInicialTeorica).toBeNull();
+  });
+
+  it.each<AppLocale>(['es-ES', 'en-US'])(
+    'saves every visible edited field, including grouped integers, in %s',
+    async (locale) => {
+      const { fixture } = await renderWidget([{ provide: LOCALE_SIGNAL, useValue: signal<AppLocale>(locale) }]);
+      const store = TestBed.inject(ExecutionStore);
+      store.updateJltMao({ serie: 'series', disparo: 'shot' });
+      store.applyShotJltMaoResponse({ jltMaoData: {} });
+      fixture.componentInstance.resetForm();
+      fixture.detectChanges();
+      const user = userEvent.setup();
+      await user.type(screen.getByPlaceholderText('TRIAL_EXECUTION.WIDGETS.JLT_MAO.TTN_PLACEHOLDER'), 'TTN-15');
+      const flightTime = screen.getByPlaceholderText('TRIAL_EXECUTION.WIDGETS.JLT_MAO.TIEMPO_VUELO_PLACEHOLDER');
+      await user.type(flightTime, '1234567');
+      await user.tab();
+      expect(flightTime).toHaveValue(locale === 'es-ES' ? '1.234.567' : '1,234,567');
+      const distance = screen.getByPlaceholderText(
+        'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISTANCIA_FUNCIONAMIENTO_PLACEHOLDER',
+      );
+      await user.type(distance, '2345678');
+      await user.tab();
+      expect(distance).toHaveValue(locale === 'es-ES' ? '2.345.678' : '2,345,678');
+      patchState(unprotected(store), { fireTrialId: 'trial' });
+      const update = vi.spyOn(TestBed.inject(ShotJltMaoService), 'updateShotJltMao').mockResolvedValue({
+        jltMaoData: { numericFiringTable: 'TTN-15', theoreticalFlightTime: 1234567, functioningDistance: 2345678 },
+      });
+      await fixture.componentInstance.saveForm();
+      expect(update.mock.lastCall?.[3]).toMatchObject({
+        numericFiringTable: 'TTN-15',
+        theoreticalFlightTime: 1234567,
+        functioningDistance: 2345678,
+      });
+    },
+  );
+
+  it('preserves backend units and exposes calculation failures to non-admin users', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    TestBed.inject(AuthService).setRoles([Role.INTAQALAB_VIEWER]);
+    store.updateJltMao({ serie: 'series', disparo: 'shot' });
+    const response: ShotJltMaoResponse = {
+      jltMaoData: {
+        theoreticalFlightTime: 812.345678901,
+        theoreticalFlightTimeUnit: TimeUnitEnum.MS,
+        shootingAngle: 3.46123456789,
+        shootingAngleUnit: AngleUnitEnum.RAD,
+      },
+      calibryCalculation: { status: 'ERROR', error: { code: 'MAO_ERROR', message: 'Backend calculation failed' } },
+    };
+    store.applyShotJltMaoResponse(response);
+    fixture.componentInstance.resetForm();
+    fixture.detectChanges();
+    expect(screen.getByRole('status')).toHaveTextContent('TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.CALIBRY_STATUS_ERROR');
+    expect(screen.getByRole('alert')).toHaveTextContent('Backend calculation failed');
+    expect(fixture.componentInstance['tiempoVueloField']()).toEqual({ value: '812.345678901', unit: TimeUnitEnum.MS });
+    TestBed.inject(AuthService).setRoles([Role.INTAQALAB_ADMIN]);
+    patchState(unprotected(store), { fireTrialId: 'trial' });
+    const update = vi.spyOn(TestBed.inject(ShotJltMaoService), 'updateShotJltMao').mockResolvedValue(response);
+    await fixture.componentInstance.saveForm();
+    expect(update.mock.lastCall?.[3]).toMatchObject({
+      theoreticalFlightTime: 812.345678901,
+      theoreticalFlightTimeUnit: TimeUnitEnum.MS,
+      shootingAngle: 3.46123456789,
+      shootingAngleUnit: AngleUnitEnum.RAD,
+    });
   });
 });

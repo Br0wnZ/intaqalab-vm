@@ -1,6 +1,28 @@
 {
-  "totalElements": 38,
+  "totalElements": 43,
   "items": [
+    {
+      "id": "21250",
+      "tag": "B-4",
+      "serialNumber": "PICKET-B4",
+      "denominationId": 2125,
+      "denominationName": "Piqueta B-4",
+      "modelName": "B-4",
+      "itemType": "STANDARD",
+      "categoryId": "PICKET",
+      "active": true
+    },
+    {
+      "id": "21251",
+      "tag": "B-5",
+      "serialNumber": "PICKET-B5",
+      "denominationId": 2125,
+      "denominationName": "Piqueta B-5",
+      "modelName": "B-5",
+      "itemType": "STANDARD",
+      "categoryId": "PICKET",
+      "active": true
+    },
     {
       "id": "3f1a2b10-0000-4000-8000-000000000101",
       "tag": "ARM-101",

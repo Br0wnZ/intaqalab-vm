@@ -1,6 +1,7 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Component, input, output, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MatButtonHarness } from '@angular/material/button/testing';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { MatTabHarness } from '@angular/material/tabs/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
@@ -186,12 +187,42 @@ describe('ModifyPlanningDialog', () => {
     for (const event of snapshots(goal, valid)) instance.onPlanningFormChanged(event);
   }
 
-  it('should load changes and embed planning shell in execution-modification mode', async () => {
-    await setup();
+  it('should load changes once on opening and embed planning shell in execution-modification mode', async () => {
+    const { view } = await setup();
 
-    expect(service.load).toHaveBeenCalledWith('trial-123');
+    expect(service.load).toHaveBeenCalledExactlyOnceWith('trial-123');
     expect(screen.getByTestId('planning-shell-stub')).toHaveTextContent('execution-modification');
     expect(screen.getByText('TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.TITLE_WITH_CODE')).toBeInTheDocument();
+
+    const loader = TestbedHarnessEnvironment.loader(view.fixture);
+    const tabs = await loader.getAllHarnesses(MatTabHarness);
+    await tabs[1].select();
+
+    expect(service.load).toHaveBeenCalledExactlyOnceWith('trial-123');
+  });
+
+  it('should show a load error with retry when fetching changes fails', async () => {
+    resource._setValue(undefined);
+    resource._setError(new Error('Network error'));
+    const { view } = await setup();
+    const loader = TestbedHarnessEnvironment.loader(view.fixture);
+    const tabs = await loader.getAllHarnesses(MatTabHarness);
+    await tabs[1].select();
+
+    expect(screen.getByText('TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.LOAD_FAILED_TITLE')).toBeInTheDocument();
+
+    const buttons = await loader.getAllHarnesses(MatButtonHarness);
+    let retryButton: MatButtonHarness | undefined;
+    for (const button of buttons) {
+      if ((await button.getText()).includes('COMMONS.RETRY')) {
+        retryButton = button;
+        break;
+      }
+    }
+    if (!retryButton) throw new Error('Retry button was not rendered');
+
+    await retryButton.click();
+    expect(service.reload).toHaveBeenCalledOnce();
   });
 
   it('should display reference names from planning snapshots in existing remote changes', async () => {

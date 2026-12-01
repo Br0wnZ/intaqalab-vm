@@ -17,27 +17,23 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import type { BackendMunitionComponent } from '@intaqalab/data-access-planning';
-import {
-  type PlanningConditionsResponse,
-  type PlanningConditionsShot,
-  type PlanningConditionsUnits,
-  PlanningMunitionsService,
-  type TrialMunitionsRawItem,
-  injectTrialShots,
-} from '@intaqalab/data-access-planning';
-import { AngleUnitEnum, MEASURE_UNIT_LABELS } from '@intaqalab/models';
-import { InputSelect, InputSelectInput, IntaIconComponent, ValueTooltip } from '@intaqalab/ui';
-import { LocaleDecimalInputDirective } from '@intaqalab/utils';
+import { injectTrialShots } from '@intaqalab/data-access-planning';
+import { ErrorState, InputSelect, InputSelectInput, IntaIconComponent, Skeleton, ValueTooltip } from '@intaqalab/ui';
+import { LocaleDecimalInputDirective, RangePipe } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import type { JltMaoState } from '../../../+state/execution.store';
 import { ExecutionStore } from '../../../+state/execution.store';
-import { PlanningFuseService, ShotJltMaoService } from '../../../data-access';
+import { ShotJltMaoService } from '../../../data-access';
+import { jltMaoAngleUnit, omitReadOnlyJltMaoFields } from '../../../data-access/execution/shot/shot-jlt-mao.mapper';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import type { WidgetFormState } from '../../models/execution-grid.models';
 import type { ShotJltMaoResponse } from '../../models/shot-jlt-mao.models';
+import {
+  JltMaoAngleUnitEnum as AngleUnitEnum,
+  JLT_MAO_ANGLE_UNIT_LABELS as MEASURE_UNIT_LABELS,
+} from '../../models/shot-jlt-mao.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { createSelectionGuard, shotSelectionKey } from '../utils/selection-guard';
@@ -76,6 +72,9 @@ interface JltMaoSelectForm {
     MatInputModule,
     MatSelectModule,
     TranslatePipe,
+    Skeleton,
+    ErrorState,
+    RangePipe,
     InputSelect,
     InputSelectInput,
     IntaIconComponent,
@@ -83,240 +82,302 @@ interface JltMaoSelectForm {
     ValueTooltip,
   ],
   template: `
-    <div class="h-full rounded-2xl border border-purple-200 bg-white p-2 flex flex-col gap-1.5 overflow-auto">
-      <!-- Header -->
-      <div class="flex items-center gap-2 shrink-0 flex-wrap">
-        <!-- Icon + Title -->
-        <div class="flex items-center gap-1.5 shrink-0">
-          <div class="flex items-center justify-center shrink-0">
-            <ui-inta-icon name="edit_line" color="var(--inta-button)" />
+    @if (isLoading()) {
+      <div
+        aria-busy="true"
+        class="h-full rounded-2xl border border-purple-200 bg-white p-2 flex flex-col gap-1.5 overflow-auto"
+      >
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <div class="flex items-center gap-1.5 shrink-0">
+            <ui-skeleton variant="circle" width="20px" height="20px" animation="wave" />
+            <ui-skeleton variant="text" width="132px" height="1rem" animation="wave" />
           </div>
-          <h3 class="text-sm font-semibold text-gray-700 leading-tight truncat">
-            {{ 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TITLE' | translate }}
-          </h3>
+          <ui-skeleton variant="rectangle" width="160px" height="40px" animation="wave" />
+          <ui-skeleton variant="rectangle" width="120px" height="40px" animation="wave" />
+          <ui-skeleton variant="button" width="128px" animation="wave" />
+          <div class="flex-1"></div>
+          <ui-skeleton variant="text" width="72px" height="1rem" animation="wave" />
+          <ui-skeleton variant="text" width="144px" height="1rem" animation="wave" />
+          <ui-skeleton variant="button" width="152px" animation="wave" />
+          <ui-skeleton variant="rectangle" width="64px" height="40px" animation="wave" />
+          <ui-skeleton variant="rectangle" width="160px" height="40px" animation="wave" />
+          <ui-skeleton variant="button" width="28px" animation="wave" />
+          <ui-skeleton variant="rectangle" width="72px" height="24px" animation="wave" />
         </div>
 
-        <!-- Serie -->
-        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-40">
-          <mat-select
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.SERIE_PLACEHOLDER' | translate"
-            [formField]="selectForm.serie"
-            (selectionChange)="onSerieSelected($event.value)"
-          >
-            @for (opt of serieOptions(); track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
+        <div class=""></div>
 
-        <!-- Disparo -->
-        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-30">
-          <mat-select
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISPARO_PLACEHOLDER' | translate"
-            [formField]="selectForm.disparo"
-            (selectionChange)="onDisparoSelected($event.value)"
-          >
-            @for (opt of disparoOptions(); track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-
-        <!-- Disparo actual -->
-        <button mat-flat-button color="primary" type="button" (click)="setCurrentShot()">
-          {{ 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.CURRENT_SHOT_BTN' | translate }}
-        </button>
-
-        <div class="flex-1"></div>
-
-        <!-- Aplicar configuración masiva -->
-        <button mat-flat-button color="primary" type="button" (click)="openMassConfig()">
-          {{ 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.MASS_CONFIG_BTN' | translate }}
-        </button>
-
-        <!-- TTN (Tabla de tiro numérica) -->
-        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-16">
-          <input
-            matInput
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TTN_PLACEHOLDER' | translate"
-            [value]="ttnField() ?? ''"
-            (input)="ttnField.set($any($event.target).value || null)"
-          />
-        </mat-form-field>
-
-        <!-- OLT: planificada, manual o calculada desde piqueta -->
-        <ui-input-select
-          uiValueTooltip
-          uiValueTooltipPosition="above"
-          label="OLT"
-          floatLabel="always"
-          class="w-40 shrink-0"
-          [opciones]="angleOptions"
-          [placeholder]="'0,000'"
-          [value]="oltDisplayField()"
-          [readOnly]="oltReadOnly()"
-          [unitDisabled]="false"
-          [variant]="oltReadOnly() ? 'computed' : 'default'"
-          [uiValueTooltipValue]="oltDisplayField()?.value"
-          (valueChange)="onOltChanged($event)"
-        >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
-
-        <inta-shot-edit-button [lock]="shotLock" />
-
-        <!-- Estado del disparo -->
-        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 self-start" [class]="estadoClass()">
-          {{ estadoLabel() }}
-        </span>
+        <div class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-3 gap-y-8 min-h-0 content-start mt-4">
+          @for (i of 10 | range; track i) {
+            <ui-skeleton variant="rectangle" width="100%" height="40px" animation="wave" />
+          }
+        </div>
       </div>
-
-      <!-- Divider -->
-      <div class=""></div>
-
-      <!-- Fields: 5 columns × 2 rows -->
+    } @else if (hasLoadError()) {
       <div
-        class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-3 gap-y-8 min-h-0 content-start mt-4"
-        [intaReadonlyContent]="shotLock.readOnly()"
+        class="h-full rounded-2xl border border-purple-200 bg-white p-4 flex flex-col items-center justify-center overflow-auto"
       >
-        <!-- ── Row 1 ─────────────────────────────────────────────────────── -->
-
-        <!-- Piqueta (selector) -->
-        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.PIQUETA_LABEL' | translate }}</mat-label>
-          <mat-select
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.PIQUETA_PLACEHOLDER' | translate"
-            [formField]="selectForm.piqueta"
-            (selectionChange)="onPiquetaSelected($event.value)"
-          >
-            <mat-option [value]="null">—</mat-option>
-            @for (opt of piquetaOptions(); track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-
-        <!-- Velocidad inicial teórica -->
-        <ui-input-select
-          floatLabel="always"
-          [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.VELOCIDAD_INICIAL_LABEL' | translate"
-          [opciones]="msOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.VELOCIDAD_INICIAL_PLACEHOLDER' | translate"
-          [value]="velocidadInicialField()"
-          (valueChange)="velocidadInicialField.set($event)"
+        <ui-error-state
+          [title]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.LOAD_ERROR_TITLE' | translate"
+          [message]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.LOAD_ERROR_DETAIL' | translate"
         >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
-
-        <!-- Distancia prevista pique -->
-        <ui-input-select
-          floatLabel="always"
-          [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISTANCIA_PIQUE_LABEL' | translate"
-          [opciones]="metersOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISTANCIA_PIQUE_PLACEHOLDER' | translate"
-          [value]="distanciaPiqueDisplayField()"
-          [readOnly]="distanciaPiqueReadOnly()"
-          [variant]="distanciaPiqueReadOnly() ? 'computed' : 'default'"
-          (valueChange)="distanciaPiqueField.set($event)"
-        >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
-
-        <!-- Deriva tabular -->
-        <ui-input-select
-          floatLabel="always"
-          [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DERIVA_TABULAR_LABEL' | translate"
-          [opciones]="ooOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DERIVA_TABULAR_PLACEHOLDER' | translate"
-          [value]="derivaTabularField()"
-          (valueChange)="derivaTabularField.set($event)"
-        >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
-
-        <!-- Tiempo vuelo teórico -->
-        <ui-input-select
-          floatLabel="always"
-          [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TIEMPO_VUELO_LABEL' | translate"
-          [opciones]="secondsOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TIEMPO_VUELO_PLACEHOLDER' | translate"
-          [value]="tiempoVueloField()"
-          (valueChange)="tiempoVueloField.set($event)"
-        >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
-
-        <!-- ── Row 2 ─────────────────────────────────────────────────────── -->
-
-        <!-- Diferencia angular -->
-        <ui-input-select
-          floatLabel="always"
-          [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DIFERENCIA_ANGULAR_LABEL' | translate"
-          [opciones]="ooOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DIFERENCIA_ANGULAR_PLACEHOLDER' | translate"
-          [value]="angularDifferenceDisplayField()"
-          [readOnly]="angularDifferenceReadOnly()"
-          [variant]="angularDifferenceReadOnly() ? 'computed' : 'default'"
-          (valueChange)="onAngularDifferenceChanged($event)"
-        >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
-
-        <!-- Ángulo de tiro -->
-        <ui-input-select
-          floatLabel="always"
-          [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ANGULO_TIRO_LABEL' | translate"
-          [opciones]="ooOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ANGULO_TIRO_PLACEHOLDER' | translate"
-          [value]="anguloTiroDisplayField()"
-          [readOnly]="anguloTiroReadOnly()"
-          [variant]="anguloTiroReadOnly() ? 'computed' : 'default'"
-          (valueChange)="onAnguloTiroChanged($event)"
-        >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
-
-        <!-- Graduación espoleta -->
-        <ui-input-select
-          floatLabel="always"
-          [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.GRADUACION_ESPOLETA_LABEL' | translate"
-          [opciones]="secondsOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.GRADUACION_ESPOLETA_PLACEHOLDER' | translate"
-          [value]="graduacionEspoletaDisplayField()"
-          [readOnly]="graduacionEspoletaReadOnly()"
-          [variant]="graduacionEspoletaReadOnly() ? 'computed' : 'default'"
-          (valueChange)="onGraduacionEspoletaChanged($event)"
-        >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
-
-        <!-- Altura de funcionamiento -->
-        <ui-input-select
-          floatLabel="always"
-          [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ALTURA_FUNCIONAMIENTO_LABEL' | translate"
-          [opciones]="metersOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ALTURA_FUNCIONAMIENTO_PLACEHOLDER' | translate"
-          [value]="alturaFuncionamientoDisplayField()"
-          [readOnly]="alturaFuncionamientoReadOnly()"
-          [variant]="alturaFuncionamientoReadOnly() ? 'computed' : 'default'"
-          (valueChange)="alturaFuncionamientoField.set($event)"
-        >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
-
-        <!-- Distancia de funcionamiento -->
-        <ui-input-select
-          floatLabel="always"
-          [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISTANCIA_FUNCIONAMIENTO_LABEL' | translate"
-          [opciones]="metersOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISTANCIA_FUNCIONAMIENTO_PLACEHOLDER' | translate"
-          [value]="distanciaFuncionamientoField()"
-          (valueChange)="distanciaFuncionamientoField.set($event)"
-        >
-          <input inputSelectInput libLocalDecimal [decimals]="2" />
-        </ui-input-select>
+          <button mat-stroked-button type="button" (click)="retrySelectedShotLoad()">
+            {{ 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RELOAD' | translate }}
+          </button>
+        </ui-error-state>
       </div>
-    </div>
+    } @else {
+      <div class="h-full rounded-2xl border border-purple-200 bg-white p-2 flex flex-col gap-1.5 overflow-auto">
+        <!-- Header -->
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <!-- Icon + Title -->
+          <div class="flex items-center gap-1.5 shrink-0">
+            <div class="flex items-center justify-center shrink-0">
+              <ui-inta-icon name="edit_line" color="var(--inta-button)" />
+            </div>
+            <h3 class="text-sm font-semibold text-gray-700 leading-tight truncat">
+              {{ 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TITLE' | translate }}
+            </h3>
+          </div>
+
+          <!-- Serie -->
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-40">
+            <mat-select
+              [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.SERIE_PLACEHOLDER' | translate"
+              [formField]="selectForm.serie"
+              (selectionChange)="onSerieSelected($event.value)"
+            >
+              @for (opt of serieOptions(); track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <!-- Disparo -->
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-30">
+            <mat-select
+              [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISPARO_PLACEHOLDER' | translate"
+              [formField]="selectForm.disparo"
+              (selectionChange)="onDisparoSelected($event.value)"
+            >
+              @for (opt of disparoOptions(); track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <!-- Disparo actual -->
+          <button mat-flat-button color="primary" type="button" (click)="setCurrentShot()">
+            {{ 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.CURRENT_SHOT_BTN' | translate }}
+          </button>
+
+          <div class="flex-1"></div>
+
+          @if (calibryStatusLabel(); as label) {
+            <span role="status" class="text-xs text-slate-600">{{ label | translate }}</span>
+          }
+          @if (calibryErrorMessage(); as message) {
+            <span role="alert" class="text-xs text-client-error">
+              {{ 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.CALIBRY_STATUS_ERROR' | translate }}: {{ message }}
+            </span>
+          }
+
+          <!-- Aplicar configuración masiva -->
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            [disabled]="isOpeningMassConfig()"
+            (click)="openMassConfig()"
+          >
+            {{ 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.MASS_CONFIG_BTN' | translate }}
+          </button>
+
+          <!-- TTN (Tabla de tiro numérica) -->
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-16">
+            <input
+              matInput
+              [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TTN_PLACEHOLDER' | translate"
+              [value]="ttnField() ?? ''"
+              [disabled]="shotLock.readOnly()"
+              (input)="onTtnInput($event)"
+            />
+          </mat-form-field>
+
+          <!-- OLT: planificada, manual o calculada desde piqueta -->
+          <ui-input-select
+            uiValueTooltip
+            uiValueTooltipPosition="above"
+            label="OLT"
+            floatLabel="always"
+            class="w-40 shrink-0"
+            [opciones]="angleOptions"
+            [placeholder]="'0,000'"
+            [value]="oltDisplayField()"
+            [readOnly]="oltReadOnly() || shotLock.readOnly()"
+            [unitDisabled]="false"
+            [variant]="oltReadOnly() || shotLock.readOnly() ? 'computed' : 'default'"
+            [uiValueTooltipValue]="oltDisplayField()?.value"
+            (valueChange)="onOltChanged($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+
+          <inta-shot-edit-button [lock]="shotLock" />
+
+          <!-- Estado del disparo -->
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 self-start" [class]="estadoClass()">
+            {{ estadoLabel() }}
+          </span>
+        </div>
+
+        <!-- Divider -->
+        <div class=""></div>
+
+        <!-- Fields: 5 columns × 2 rows -->
+        <div
+          class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-3 gap-y-8 min-h-0 content-start mt-4"
+          [intaReadonlyContent]="shotLock.readOnly()"
+        >
+          <!-- ── Row 1 ─────────────────────────────────────────────────────── -->
+
+          <!-- Piqueta (selector) -->
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-full">
+            <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.PIQUETA_LABEL' | translate }}</mat-label>
+            <mat-select
+              [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.PIQUETA_PLACEHOLDER' | translate"
+              [formField]="selectForm.piqueta"
+              (selectionChange)="onPiquetaSelected($event.value)"
+            >
+              <mat-option [value]="null">—</mat-option>
+              @for (opt of piquetaOptions(); track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <!-- Velocidad inicial teórica -->
+          <ui-input-select
+            floatLabel="always"
+            [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.VELOCIDAD_INICIAL_LABEL' | translate"
+            [opciones]="fieldUnitOptions(velocidadInicialField(), 'm/s')"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.VELOCIDAD_INICIAL_PLACEHOLDER' | translate"
+            [value]="velocidadInicialField()"
+            (valueChange)="velocidadInicialField.set($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+
+          <!-- Distancia prevista pique -->
+          <ui-input-select
+            floatLabel="always"
+            [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISTANCIA_PIQUE_LABEL' | translate"
+            [opciones]="fieldUnitOptions(distanciaPiqueField(), 'm')"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISTANCIA_PIQUE_PLACEHOLDER' | translate"
+            [value]="distanciaPiqueDisplayField()"
+            [readOnly]="distanciaPiqueReadOnly()"
+            [variant]="distanciaPiqueReadOnly() ? 'computed' : 'default'"
+            (valueChange)="distanciaPiqueField.set($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+
+          <!-- Deriva tabular -->
+          <ui-input-select
+            floatLabel="always"
+            [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DERIVA_TABULAR_LABEL' | translate"
+            [opciones]="angleOptions"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DERIVA_TABULAR_PLACEHOLDER' | translate"
+            [value]="derivaTabularField()"
+            (valueChange)="derivaTabularField.set($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+
+          <!-- Tiempo vuelo teórico -->
+          <ui-input-select
+            floatLabel="always"
+            [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TIEMPO_VUELO_LABEL' | translate"
+            [opciones]="fieldUnitOptions(tiempoVueloField(), 's')"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TIEMPO_VUELO_PLACEHOLDER' | translate"
+            [value]="tiempoVueloField()"
+            (valueChange)="tiempoVueloField.set($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+
+          <!-- ── Row 2 ─────────────────────────────────────────────────────── -->
+
+          <!-- Diferencia angular -->
+          <ui-input-select
+            floatLabel="always"
+            [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DIFERENCIA_ANGULAR_LABEL' | translate"
+            [opciones]="angleOptions"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DIFERENCIA_ANGULAR_PLACEHOLDER' | translate"
+            [value]="angularDifferenceDisplayField()"
+            [readOnly]="angularDifferenceReadOnly()"
+            [variant]="angularDifferenceReadOnly() ? 'computed' : 'default'"
+            (valueChange)="onAngularDifferenceChanged($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+
+          <!-- Ángulo de tiro -->
+          <ui-input-select
+            floatLabel="always"
+            [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ANGULO_TIRO_LABEL' | translate"
+            [opciones]="angleOptions"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ANGULO_TIRO_PLACEHOLDER' | translate"
+            [value]="anguloTiroDisplayField()"
+            [readOnly]="anguloTiroReadOnly()"
+            [variant]="anguloTiroReadOnly() ? 'computed' : 'default'"
+            (valueChange)="onAnguloTiroChanged($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+
+          <!-- Graduación espoleta -->
+          <ui-input-select
+            floatLabel="always"
+            [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.GRADUACION_ESPOLETA_LABEL' | translate"
+            [opciones]="fieldUnitOptions(graduacionEspoletaField(), 's')"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.GRADUACION_ESPOLETA_PLACEHOLDER' | translate"
+            [value]="graduacionEspoletaDisplayField()"
+            [readOnly]="graduacionEspoletaReadOnly()"
+            [variant]="graduacionEspoletaReadOnly() ? 'computed' : 'default'"
+            (valueChange)="onGraduacionEspoletaChanged($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+
+          <!-- Altura de funcionamiento -->
+          <ui-input-select
+            floatLabel="always"
+            [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ALTURA_FUNCIONAMIENTO_LABEL' | translate"
+            [opciones]="fieldUnitOptions(alturaFuncionamientoField(), 'm')"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.ALTURA_FUNCIONAMIENTO_PLACEHOLDER' | translate"
+            [value]="alturaFuncionamientoDisplayField()"
+            [readOnly]="alturaFuncionamientoReadOnly()"
+            [variant]="alturaFuncionamientoReadOnly() ? 'computed' : 'default'"
+            (valueChange)="alturaFuncionamientoField.set($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+
+          <!-- Distancia de funcionamiento -->
+          <ui-input-select
+            floatLabel="always"
+            [label]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISTANCIA_FUNCIONAMIENTO_LABEL' | translate"
+            [opciones]="fieldUnitOptions(distanciaFuncionamientoField(), 'm')"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.JLT_MAO.DISTANCIA_FUNCIONAMIENTO_PLACEHOLDER' | translate"
+            [value]="distanciaFuncionamientoField()"
+            (valueChange)="distanciaFuncionamientoField.set($event)"
+          >
+            <input inputSelectInput libLocalDecimal [decimals]="2" />
+          </ui-input-select>
+        </div>
+      </div>
+    }
   `,
   encapsulation: ViewEncapsulation.None,
 })
@@ -326,27 +387,51 @@ export class JltMao extends BaseFormWidgetComponent {
   readonly #store = inject(ExecutionStore, { skipSelf: true });
   readonly #canEditSetup = computed(() => this.#store.executionCapabilities().canEditSetup);
   readonly #shotJltMaoService = inject(ShotJltMaoService);
-  readonly #planningFuseService = inject(PlanningFuseService);
+  // PlanningFuseService is no longer queried: W15 GET supplies fuseGraduation and its read-only flag.
   readonly #dialog = inject(MatDialog);
+  protected readonly isOpeningMassConfig = signal(false);
+  protected readonly isLoading = signal(false);
+  protected readonly hasLoadError = signal(false);
   readonly #trialShots = injectTrialShots();
-  readonly #planningMunitions = inject(PlanningMunitionsService);
-
+  protected readonly calibryRequest = computed(() => {
+    const request = this.#store.calibryRequests().CET_MAO;
+    return request.fireTrialId === this.#store.fireTrialId() ? request : null;
+  });
+  protected readonly calibryErrorMessage = computed(
+    () => this.calibryRequest()?.error || this.#store.jltMao().remote?.calibryCalculation?.error?.message || '',
+  );
+  protected readonly calibryStatusLabel = computed(() => {
+    const status = this.#store.jltMao().remote?.calibryCalculation?.status;
+    if (!status) return null;
+    return status === 'NO_DATA'
+      ? 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.NO_DATA'
+      : `TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.CALIBRY_STATUS_${status}`;
+  });
   readonly #selectionKey = computed(() => shotSelectionKey(this.formModel().serie, this.formModel().disparo));
   readonly #selectionGuard = createSelectionGuard(() => this.#selectionKey());
   readonly #lastLoadedActiveSelection = signal<string | null>(null);
 
   // ── Unit options ──────────────────────────────────────────────────────────
-  protected readonly metersOptions = [{ value: 'm', label: 'm' }];
-  protected readonly ooOptions = [{ value: 'oo', label: 'ºº' }];
   protected readonly angleOptions = [AngleUnitEnum.DEGREES, AngleUnitEnum.MILS, AngleUnitEnum.RAD].map((unit) => ({
     value: unit,
     label: MEASURE_UNIT_LABELS[unit],
   }));
-  protected readonly secondsOptions = [{ value: 's', label: 's' }];
-  protected readonly msOptions = [{ value: 'm/s', label: 'm/s' }];
+  protected fieldUnitOptions(field: InputFieldValue, fallback: string) {
+    const unit = field?.unit ?? fallback;
+    const labels: Readonly<Record<string, string>> = MEASURE_UNIT_LABELS;
+    return [{ value: unit, label: labels[unit] ?? unit }];
+  }
 
   // ── Options from store ────────────────────────────────────────────────────
-  protected readonly piquetaOptions = computed(() => this.#store.jltMao().piquetaOptions);
+  protected readonly piquetaOptions = computed(() => {
+    const resource = this.#shotJltMaoService.picketsResource;
+    return resource.hasValue()
+      ? resource.value().items.map((item) => ({
+          value: String(item.id),
+          label: [item.denominationName, item.tag].filter(Boolean).join(' / '),
+        }))
+      : this.#store.jltMao().piquetaOptions;
+  });
   protected readonly serieOptions = computed(() =>
     mapPlanningSeriesToOptions(this.#trialShots.series() ?? this.#store.planningSeries()),
   );
@@ -358,6 +443,8 @@ export class JltMao extends BaseFormWidgetComponent {
     }),
   );
 
+  /* Legacy Planning projections and local MAO calculations retained for reference.
+     W15 GET now resolves Planning values, read-only flags and Calibry results.
   protected readonly plannedOltValue = computed(() => {
     const conditions = this.#store.planningConditions();
     const { serie, disparo } = this.formModel();
@@ -528,6 +615,52 @@ export class JltMao extends BaseFormWidgetComponent {
       ? this.#numToField(this.calculatedAngularDifference(), 'oo')
       : this.diferenciaAngularField(),
   );
+  */
+
+  protected readonly remoteData = computed(() => this.#store.jltMao().remote?.jltMaoData);
+  protected readonly distanciaPiqueReadOnly = computed(() => !this.#canEditSetup());
+  protected readonly alturaFuncionamientoReadOnly = computed(() => !this.#canEditSetup());
+  protected readonly oltReadOnly = computed(
+    () => !this.#canEditSetup() || Boolean(this.remoteData()?.lineOfFireOrientationReadOnly),
+  );
+  protected readonly piquetaDisabled = computed(
+    () => !this.#canEditSetup() || Boolean(this.remoteData()?.lineOfFireOrientationReadOnly),
+  );
+  protected readonly angularDifferenceReadOnly = this.piquetaDisabled;
+  protected readonly anguloTiroReadOnly = computed(
+    () => !this.#canEditSetup() || Boolean(this.remoteData()?.shootingAngleReadOnly),
+  );
+  protected readonly graduacionEspoletaReadOnly = computed(
+    () => !this.#canEditSetup() || Boolean(this.remoteData()?.fuseGraduationReadOnly),
+  );
+  protected readonly oltDisplayUnit = linkedSignal(
+    () => this.remoteData()?.lineOfFireOrientationUnit ?? AngleUnitEnum.MILS,
+  );
+  protected readonly oltDisplayField = computed<InputFieldValue>(() => {
+    const field = this.oltField();
+    const calculated = this.#store.jltMao().remote?.calibryResult?.actualLineOfFireOrientation;
+    const value = this.#parseNum(field) ?? calculated ?? null;
+    const sourceUnit = field?.unit ?? AngleUnitEnum.MILS;
+    const unit = this.oltDisplayUnit();
+    return this.#numToField(
+      value === null || sourceUnit === unit
+        ? value
+        : this.#milsToAngle(this.#angleToMils(value, jltMaoAngleUnit(sourceUnit)), unit),
+      unit,
+    );
+  });
+  protected readonly distanciaPiqueDisplayField = computed(() => this.distanciaPiqueField());
+  protected readonly alturaFuncionamientoDisplayField = computed(() => this.alturaFuncionamientoField());
+  protected readonly anguloTiroDisplayField = computed(() => this.anguloTiroField());
+  protected readonly graduacionEspoletaDisplayField = computed(() => this.graduacionEspoletaField());
+  protected readonly angularDifferenceDisplayField = computed<InputFieldValue>(() =>
+    this.remoteData()?.lineOfFireOrientationReadOnly
+      ? this.#numToField(
+          this.#store.jltMao().remote?.calibryResult?.calculatedAngularDifference ?? null,
+          AngleUnitEnum.MILS,
+        )
+      : this.diferenciaAngularField(),
+  );
 
   // ── Estado del disparo ────────────────────────────────────────────────────
   protected readonly estadoDisparo = computed(() =>
@@ -553,15 +686,17 @@ export class JltMao extends BaseFormWidgetComponent {
     this.#numToField(this.#store.jltMao().distanciaPrevistaPique, 'm'),
   );
   protected readonly derivaTabularField = signal<InputFieldValue>(
-    this.#numToField(this.#store.jltMao().derivaTabular, 'oo'),
+    this.#numToField(this.#store.jltMao().derivaTabular, AngleUnitEnum.MILS),
   );
   protected readonly tiempoVueloField = signal<InputFieldValue>(
     this.#numToField(this.#store.jltMao().tiempoVueloTeorico, 's'),
   );
   protected readonly diferenciaAngularField = signal<InputFieldValue>(
-    this.#numToField(this.#store.jltMao().diferenciaAngular, 'oo'),
+    this.#numToField(this.#store.jltMao().diferenciaAngular, AngleUnitEnum.MILS),
   );
-  protected readonly anguloTiroField = signal<InputFieldValue>(this.#numToField(this.#store.jltMao().anguloTiro, 'oo'));
+  protected readonly anguloTiroField = signal<InputFieldValue>(
+    this.#numToField(this.#store.jltMao().anguloTiro, AngleUnitEnum.MILS),
+  );
   protected readonly graduacionEspoletaField = signal<InputFieldValue>(
     this.#numToField(this.#store.jltMao().graduacionEspoleta, 's'),
   );
@@ -585,10 +720,11 @@ export class JltMao extends BaseFormWidgetComponent {
   protected readonly selectForm = form(this.formModel, (path) => {
     disabled(path.piqueta, () => this.piquetaDisabled());
   });
-  protected readonly shotLock = injectShotFormLock(() => ({
-    serie: this.formModel().serie,
-    disparo: this.formModel().disparo,
-  }));
+  protected readonly shotLock = injectShotFormLock({
+    selectedSerieId: () => this.formModel().serie,
+    selectedShotId: () => this.formModel().disparo,
+    allowUnfiredShots: true,
+  });
 
   // ── Dirty tracking includes TTN (separate signal) ─────────────────────────
   readonly #savedTtn = signal<string | null>(this.ttnField());
@@ -640,6 +776,7 @@ export class JltMao extends BaseFormWidgetComponent {
   constructor() {
     super();
 
+    /* Legacy Planning effects disabled: backend response is W15's sole source of values.
     effect(() => {
       const plannedOlt = this.plannedOlt();
       if (plannedOlt === null || this.formModel().piqueta === null) return;
@@ -672,6 +809,7 @@ export class JltMao extends BaseFormWidgetComponent {
       });
     });
 
+    */
     effect(() => {
       const fireTrialId = this.#store.fireTrialId();
       const selection = resolveInitialShotSelection({
@@ -697,6 +835,7 @@ export class JltMao extends BaseFormWidgetComponent {
       }
 
       untracked(() => {
+        this.#shotJltMaoService.loadPickets();
         this.#lastLoadedActiveSelection.set(selectionKey);
         this.#setSelection(activeSerieId, activeShotId);
       });
@@ -721,27 +860,25 @@ export class JltMao extends BaseFormWidgetComponent {
   }
 
   onPiquetaSelected(piqueta: string | null): void {
+    if (this.piquetaDisabled()) return;
     this.formModel.update((model) => ({ ...model, piqueta }));
-    if (piqueta !== null) {
-      this.oltField.set(null);
-    }
   }
 
   onOltChanged(olt: InputFieldValue): void {
+    if (this.shotLock.readOnly() || this.oltReadOnly()) return;
     const currentUnit = this.oltDisplayUnit();
     if (olt && olt.unit !== currentUnit) {
-      this.oltDisplayUnit.set(olt.unit as AngleUnitEnum);
+      this.oltDisplayUnit.set(jltMaoAngleUnit(olt.unit));
       return;
     }
-    if (this.oltReadOnly()) return;
 
-    const value = this.#parseNum(olt);
-    this.oltField.set(
-      value === null ? null : this.#numToField(this.#angleToMils(value, currentUnit), AngleUnitEnum.MILS),
-    );
-    if (value !== null) {
-      this.formModel.update((model) => ({ ...model, piqueta: null }));
-    }
+    this.oltField.set(olt);
+  }
+
+  protected onTtnInput(event: Event): void {
+    if (this.shotLock.readOnly()) return;
+    const target = event.target as HTMLInputElement | null;
+    this.ttnField.set(target?.value || null);
   }
 
   onAngularDifferenceChanged(value: InputFieldValue): void {
@@ -777,17 +914,20 @@ export class JltMao extends BaseFormWidgetComponent {
     const ticket = this.#selectionGuard.begin();
 
     if (!fireTrialId || !serie || !disparo) {
+      this.isLoading.set(false);
+      this.hasLoadError.set(false);
       return;
     }
 
-    this.plannedFuseGraduation.set(null);
-    this.remoteFuseGraduation.set(null);
+    this.isLoading.set(true);
+    this.hasLoadError.set(false);
 
     try {
       const response = await this.#shotJltMaoService.fetchShotJltMao(fireTrialId, serie, disparo);
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
+      /* Legacy fuse query retained: W15 GET now includes the resolved value and permission.
       let plannedFuseGraduation: number | null = null;
       try {
         plannedFuseGraduation = await this.#planningFuseService.fetchPlanningFuseGraduation(
@@ -803,14 +943,31 @@ export class JltMao extends BaseFormWidgetComponent {
       }
       this.plannedFuseGraduation.set(plannedFuseGraduation);
       this.#applyRemoteShotData(response, plannedFuseGraduation);
-    } catch {
+      */
+      this.#applyRemoteShotData(response);
+    } catch (error) {
       if (!ticket.isFresh(selectionKey)) {
         return;
+      }
+      this.hasLoadError.set(true);
+      console.error('Failed to load JLT MAO', error);
+    } finally {
+      if (ticket.isFresh(selectionKey)) {
+        this.isLoading.set(false);
       }
     }
   }
 
-  #applyRemoteShotData(response: ShotJltMaoResponse, plannedFuseGraduation: number | null): void {
+  protected retrySelectedShotLoad(): void {
+    void this.#loadSelectedShotData();
+  }
+
+  #applyRemoteShotData(response: ShotJltMaoResponse): void {
+    const { serie, disparo } = this.formModel();
+    this.#store.updateJltMao({ serie, disparo });
+    this.#store.applyShotJltMaoResponse(response);
+    this.resetForm();
+    /* Legacy Planning merge retained; backend now supplies all values, units and flags.
     const data = response?.jltMaoData;
     this.remoteFuseGraduation.set(data?.fuseGraduation ?? null);
     const plannedShootingAngle = this.plannedShootingAngle();
@@ -871,27 +1028,40 @@ export class JltMao extends BaseFormWidgetComponent {
     this.#savedTtn.set(this.ttnField());
     this.shotLock.lock();
     this.#syncSnapshot();
+    */
   }
 
   resetForm(): void {
     const stored = this.#store.jltMao();
     this.ttnField.set(stored.ttn);
-    this.oltField.set(this.#numToField(stored.olt, 'oo'));
+    const data = stored.remote?.jltMaoData;
+    this.oltField.set(this.#numToField(stored.olt, data?.lineOfFireOrientationUnit ?? AngleUnitEnum.MILS));
     this.formModel.set({
       serie: stored.serie,
       disparo: stored.disparo,
       piqueta: stored.piqueta,
     });
-    this.velocidadInicialField.set(this.#numToField(stored.velocidadInicialTeorica, 'm/s'));
-    this.distanciaPiqueField.set(this.#numToField(stored.distanciaPrevistaPique, 'm'));
-    this.derivaTabularField.set(this.#numToField(stored.derivaTabular, 'oo'));
-    this.tiempoVueloField.set(this.#numToField(stored.tiempoVueloTeorico, 's'));
-    this.diferenciaAngularField.set(this.#numToField(stored.diferenciaAngular, 'oo'));
-    this.anguloTiroField.set(this.#numToField(stored.anguloTiro, 'oo'));
-    this.graduacionEspoletaField.set(this.#numToField(stored.graduacionEspoleta, 's'));
-    this.alturaFuncionamientoField.set(this.#numToField(stored.alturaFuncionamiento, 'm'));
-    this.distanciaFuncionamientoField.set(this.#numToField(stored.distanciaFuncionamiento, 'm'));
+    this.velocidadInicialField.set(
+      this.#numToField(stored.velocidadInicialTeorica, data?.theoreticalInitialVelocityUnit ?? 'm/s'),
+    );
+    this.distanciaPiqueField.set(
+      this.#numToField(stored.distanciaPrevistaPique, data?.plannedImpactDistanceUnit ?? 'm'),
+    );
+    this.derivaTabularField.set(this.#numToField(stored.derivaTabular, data?.tabularDriftUnit ?? AngleUnitEnum.MILS));
+    this.tiempoVueloField.set(this.#numToField(stored.tiempoVueloTeorico, data?.theoreticalFlightTimeUnit ?? 's'));
+    this.diferenciaAngularField.set(
+      this.#numToField(stored.diferenciaAngular, data?.angularDifferenceUnit ?? AngleUnitEnum.MILS),
+    );
+    this.anguloTiroField.set(this.#numToField(stored.anguloTiro, data?.shootingAngleUnit ?? AngleUnitEnum.MILS));
+    this.graduacionEspoletaField.set(this.#numToField(stored.graduacionEspoleta, data?.fuseGraduationUnit ?? 's'));
+    this.alturaFuncionamientoField.set(
+      this.#numToField(stored.alturaFuncionamiento, data?.functioningHeightUnit ?? 'm'),
+    );
+    this.distanciaFuncionamientoField.set(
+      this.#numToField(stored.distanciaFuncionamiento, data?.functioningDistanceUnit ?? 'm'),
+    );
     this.shotLock.lock();
+    this.#savedTtn.set(this.ttnField());
     this.#syncSnapshot();
   }
 
@@ -900,16 +1070,14 @@ export class JltMao extends BaseFormWidgetComponent {
     const { serie, disparo, piqueta } = this.formModel();
     const ttn = this.ttnField();
     const velocidadInicialTeorica = this.#parseNum(this.velocidadInicialField());
-    const distanciaPrevistaPique = this.plannedRange() ?? this.#parseNum(this.distanciaPiqueField());
+    const distanciaPrevistaPique = this.#parseNum(this.distanciaPiqueField());
     const derivaTabular = this.#parseNum(this.derivaTabularField());
     const tiempoVueloTeorico = this.#parseNum(this.tiempoVueloField());
-    const diferenciaAngular = this.angularDifferenceReadOnly()
-      ? this.calculatedAngularDifference()
-      : this.#parseNum(this.diferenciaAngularField());
-    const olt = this.effectiveOlt();
-    const anguloTiro = this.effectiveShootingAngle();
-    const graduacionEspoleta = this.effectiveFuseGraduation();
-    const alturaFuncionamiento = this.plannedFunctioningHeight() ?? this.#parseNum(this.alturaFuncionamientoField());
+    const diferenciaAngular = this.#parseNum(this.diferenciaAngularField());
+    const olt = this.#parseNum(this.oltField());
+    const anguloTiro = this.#parseNum(this.anguloTiroField());
+    const graduacionEspoleta = this.#parseNum(this.graduacionEspoletaField());
+    const alturaFuncionamiento = this.#parseNum(this.alturaFuncionamientoField());
     const distanciaFuncionamiento = this.#parseNum(this.distanciaFuncionamientoField());
 
     const updates: Partial<JltMaoState> = {
@@ -929,36 +1097,54 @@ export class JltMao extends BaseFormWidgetComponent {
       distanciaFuncionamiento,
     };
 
-    this.#store.updateJltMao(updates);
-
-    // Propagate JLT MAO data to radar trayectography widget
-    this.#store.updateRadarTrayectographyMaoData({
-      alcancePrevistoPique: distanciaPrevistaPique,
-      velocidadInicialTeorica,
-      tiempoVueloTeorico,
-      graduacionEspoleta,
-      anguloTiro,
-      derivaTabular,
-    });
-
     const fireTrialId = this.#store.fireTrialId();
     if (fireTrialId && serie && disparo) {
-      await this.#shotJltMaoService.updateShotJltMao(fireTrialId, serie, disparo, {
-        numericFiringTable: ttn,
-        lineOfFireOrientation: olt,
-        stakeId: piqueta,
-        theoreticalInitialVelocity: velocidadInicialTeorica,
-        plannedImpactDistance: distanciaPrevistaPique,
-        tabularDrift: derivaTabular,
-        theoreticalFlightTime: tiempoVueloTeorico,
-        angularDifference: diferenciaAngular,
-        shootingAngle: anguloTiro,
-        fuseGraduation: graduacionEspoleta,
-        functioningHeight: alturaFuncionamiento,
-        functioningDistance: distanciaFuncionamiento,
-        observations: null,
-      });
+      const response = await this.#shotJltMaoService.updateShotJltMao(
+        fireTrialId,
+        serie,
+        disparo,
+        omitReadOnlyJltMaoFields(
+          {
+            numericFiringTable: ttn,
+            lineOfFireOrientation: olt,
+            lineOfFireOrientationUnit: jltMaoAngleUnit(this.oltField()?.unit),
+            picketId: piqueta === null ? null : Number(piqueta),
+            theoreticalInitialVelocity: velocidadInicialTeorica,
+            theoreticalInitialVelocityUnit: this.remoteData()?.theoreticalInitialVelocityUnit,
+            plannedImpactDistance: distanciaPrevistaPique,
+            plannedImpactDistanceUnit: this.remoteData()?.plannedImpactDistanceUnit,
+            tabularDrift: derivaTabular,
+            tabularDriftUnit: jltMaoAngleUnit(this.derivaTabularField()?.unit),
+            theoreticalFlightTime: tiempoVueloTeorico,
+            theoreticalFlightTimeUnit: this.remoteData()?.theoreticalFlightTimeUnit,
+            angularDifference: diferenciaAngular,
+            angularDifferenceUnit: jltMaoAngleUnit(this.diferenciaAngularField()?.unit),
+            shootingAngle: anguloTiro,
+            shootingAngleUnit: jltMaoAngleUnit(this.anguloTiroField()?.unit),
+            fuseGraduation: graduacionEspoleta,
+            fuseGraduationUnit: this.remoteData()?.fuseGraduationUnit,
+            functioningHeight: alturaFuncionamiento,
+            functioningHeightUnit: this.remoteData()?.functioningHeightUnit,
+            functioningDistance: distanciaFuncionamiento,
+            functioningDistanceUnit: this.remoteData()?.functioningDistanceUnit,
+          },
+          [this.remoteData()],
+        ),
+      );
+      this.#applyRemoteShotData(response);
+    } else {
+      this.#store.updateJltMao(updates);
     }
+
+    const saved = this.#store.jltMao();
+    this.#store.updateRadarTrayectographyMaoData({
+      alcancePrevistoPique: saved.distanciaPrevistaPique,
+      velocidadInicialTeorica: saved.velocidadInicialTeorica,
+      tiempoVueloTeorico: saved.tiempoVueloTeorico,
+      graduacionEspoleta: saved.graduacionEspoleta,
+      anguloTiro: saved.anguloTiro,
+      derivaTabular: saved.derivaTabular,
+    });
 
     this.#savedTtn.set(this.ttnField());
     this.shotLock.lock();
@@ -972,6 +1158,101 @@ export class JltMao extends BaseFormWidgetComponent {
     this.#setSelection(serie, disparo);
   }
 
+  async openMassConfig(): Promise<void> {
+    if (this.isOpeningMassConfig()) return;
+    this.isOpeningMassConfig.set(true);
+    try {
+      await this.#configureMassShots();
+    } finally {
+      this.isOpeningMassConfig.set(false);
+    }
+  }
+
+  async #configureMassShots(): Promise<void> {
+    const fireTrialId = this.#store.fireTrialId();
+    if (!fireTrialId) throw new Error('Missing fire trial for JLT MAO bulk configuration');
+    const shotIdsBySeries = this.#getSeriesShotIds();
+    const backendShots: Record<string, ShotJltMaoResponse[]> = {};
+    for (const [seriesId, shotIds] of Object.entries(shotIdsBySeries)) {
+      backendShots[seriesId] = [];
+      // The imperative GET resource has one trigger; load sequentially to avoid cancelling sibling requests.
+      for (const shotId of shotIds) {
+        backendShots[seriesId].push(await this.#shotJltMaoService.fetchBulkShotJltMao(fireTrialId, seriesId, shotId));
+      }
+    }
+    const current: JltMaoMassConfigFields = {
+      velocidadInicial: null,
+      distanciaPique: null,
+      derivaTabular: null,
+      tiempoVuelo: null,
+      diferenciaAngular: null,
+      anguloTiro: null,
+      graduacionEspoleta: null,
+      alturaFuncionamiento: null,
+      distanciaFuncionamiento: null,
+    };
+    const ref = this.#dialog.open<JltMaoMassConfigDialog, unknown, JltMaoMassConfigDialogResult>(
+      JltMaoMassConfigDialog,
+      {
+        width: '800px',
+        maxWidth: '800px',
+        data: {
+          fireTrialId,
+          shotIdsBySeries,
+          backendShots,
+          serieOptions: this.serieOptions(),
+          piquetaOptions: this.piquetaOptions(),
+          currentPiqueta: null,
+          currentTtn: null,
+          current,
+        },
+      },
+    );
+    const result = await firstValueFrom(ref.afterClosed());
+    if (result?.action !== 'apply') return;
+    const selectedSeries = [...new Set(result.series ?? [])];
+    if (selectedSeries.length === 0 || selectedSeries.some((id) => !shotIdsBySeries[id]?.length)) {
+      throw new Error('Invalid JLT MAO bulk target selection');
+    }
+    const request = mapJltMaoMassConfigToRequest(
+      result,
+      current,
+      selectedSeries.flatMap((id) => shotIdsBySeries[id]),
+      result.orientation?.lineOfFireOrientation,
+      result.orientation?.lineOfFireOrientationUnit,
+    );
+    if (!request) throw new Error('No editable JLT MAO bulk fields');
+    if (result.ttn !== undefined) request.numericFiringTable = result.ttn;
+    if (result.picketId !== undefined) request.picketId = result.picketId;
+    const targets = selectedSeries.flatMap((id) => backendShots[id].map((shot) => shot.jltMaoData));
+    const body = omitReadOnlyJltMaoFields(request, targets);
+    if (Object.keys(body).length === 1) throw new Error('All selected JLT MAO fields are read-only');
+    await this.#shotJltMaoService.bulkConfigureJltMao(fireTrialId, body);
+    await this.#loadSelectedShotData();
+  }
+
+  #getSeriesShotIds(): Record<string, string[]> {
+    const planningSeries = this.#trialShots.series() ?? this.#store.planningSeries() ?? [];
+    const executionSeries = this.#store.executionProgress()?.series ?? [];
+    return Object.fromEntries(
+      this.serieOptions().map(({ value: id }) => {
+        const shotIds =
+          planningSeries.find((series) => series.id === id)?.shots?.map((shot) => shot.id) ??
+          executionSeries.find((series) => series.seriesId === id)?.shots.map((shot) => shot.shotId) ??
+          [];
+        const firedShotIds = new Set(
+          executionSeries
+            .find((series) => series.seriesId === id)
+            ?.shots.filter((shot) => shot.status === 'FIRED')
+            .map((shot) => shot.shotId) ?? [],
+        );
+        return [id, shotIds.filter((shotId) => !firedShotIds.has(shotId))];
+      }),
+    );
+  }
+
+  /* Legacy mass configuration Planning projections retained for reference.
+     Permissions and displayed values now come exclusively from each target's W15 GET.
   async openMassConfig(): Promise<void> {
     const fireTrialId = this.#store.fireTrialId();
     let planningMunitions: TrialMunitionsRawItem | null = null;
@@ -1334,6 +1615,7 @@ export class JltMao extends BaseFormWidgetComponent {
     const label = (component.type?.label ?? component.typeId?.label ?? '').toLowerCase();
     return typeStr === 'ESPOLETA' || typeStr === 'FUZE' || label.includes('espoleta') || label.includes('fuze');
   }
+  */
 
   // ── Private helpers ───────────────────────────────────────────────────────
 

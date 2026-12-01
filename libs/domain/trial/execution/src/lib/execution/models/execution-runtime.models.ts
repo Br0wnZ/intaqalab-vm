@@ -86,6 +86,19 @@ export interface CalibryCalculation {
   error?: CalibryCalculationError | null;
 }
 
+export type CalibryProcedure = 'CET_SEG_VEL' | 'CET_MAO';
+
+export interface CalibryProcedureCalculation extends CalibryCalculation {
+  procedure: CalibryProcedure;
+}
+
+export interface CalibryCalculationRequestState {
+  fireTrialId: string | null;
+  isRecalculating: boolean;
+  calculation: CalibryProcedureCalculation | null;
+  error: string | null;
+}
+
 export interface ShotMeasurementsResponse {
   calibryCalculation: CalibryCalculation;
   series: ShotMeasurementSeries[];

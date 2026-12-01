@@ -31,6 +31,21 @@ describe('TrialsDataService', () => {
     httpMock.expectNone((r) => r.url.includes('/fire-trials'));
   });
 
+  it('should cancel a pending trial-number search when reset', async () => {
+    service.search({ trialNumber: '0001/26' });
+    TestBed.tick();
+    const request = httpMock.expectOne((req) => req.url.endsWith('/fire-trials'));
+    expect(request.request.params.get('trialNumber')).toBe('0001/26');
+
+    service.resetSearch();
+    expect(service.source.status()).toBe('idle');
+    TestBed.tick();
+
+    await vi.waitFor(() => expect(request.cancelled).toBe(true));
+    expect(service.source.status()).toBe('idle');
+    httpMock.expectNone((req) => req.url.endsWith('/fire-trials'));
+  });
+
   it('should create trial and make HTTP POST request', async () => {
     const centerId = 'center-123';
     const createData: UpsertFireTrial = {

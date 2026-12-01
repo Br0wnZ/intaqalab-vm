@@ -132,6 +132,7 @@
     "OPTIONAL": "Opcional",
     "REGISTER": "Registrar",
     "REQUIRED_FIELD": "Valor requerido",
+    "RETRY": "Reintentar",
     "RETURN": "Volver",
     "SAVE": "Guardar",
     "SAVING_CHANGES": "Guardando cambios",
@@ -144,6 +145,24 @@
     "TITLE": "Eliminar documento"
   },
   "EVENT_LOG": {
+    "ACTIONS": {
+      "ASSIGN_RESOURCES": "Asignar recursos",
+      "CREATE": "Crear",
+      "DELETE": "Eliminar",
+      "DISABLE": "Deshabilitar",
+      "ENABLE": "Habilitar",
+      "EXECUTE": "Ejecutar",
+      "LINK": "Vincular",
+      "UNLINK": "Desvincular",
+      "UPDATE": "Modificar"
+    },
+    "CATEGORIES": {
+      "ADMINISTRATIVE_CONTROL": "Control administrativo",
+      "CATALOGS": "Catálogos",
+      "EXECUTION": "Ejecución",
+      "PLANNING": "Planificación",
+      "WAREHOUSE": "Almacén"
+    },
     "DOCUMENTS": {
       "ACTIONS": {
         "ADD": "Añadir",
@@ -179,12 +198,37 @@
         "TEST_PLAN": "Plan de ensayos"
       }
     },
+    "EXPORT": {
+      "TITLE": "Columnas del Excel",
+      "DESCRIPTION": "Selecciona las columnas que quieres exportar. Los contextos y atributos disponibles corresponden a la página actual.",
+      "SELECT_REQUIRED": "Selecciona al menos una columna.",
+      "OPERATION": "Operación",
+      "ENTITY_TYPE": "Tipo de entidad",
+      "ATTRIBUTES": "Atributos"
+    },
     "FILTERS": {
       "ACTION": {
         "LABEL": "Acción",
         "PLACEHOLDER": "Acción"
       },
+      "ACTOR": {
+        "LABEL": "Usuario",
+        "PLACEHOLDER": "Buscar por usuario"
+      },
+      "BULK": "Operación masiva",
+      "CATEGORY": {
+        "LABEL": "Categoría",
+        "PLACEHOLDER": "Categoría"
+      },
       "CLEAN_BUTTON": "Limpiar filtros",
+      "OCCURRED_AT_FROM": {
+        "LABEL": "Fecha y hora desde",
+        "PLACEHOLDER": "Fecha y hora desde"
+      },
+      "OCCURRED_AT_TO": {
+        "LABEL": "Fecha y hora hasta",
+        "PLACEHOLDER": "Fecha y hora hasta"
+      },
       "DATE": {
         "ERROR": "Se requiere una fecha de fin",
         "LABEL": "Fecha",
@@ -193,15 +237,30 @@
       },
       "EXPORT_EXCEL_BUTTON": "Exportar Excel",
       "EXPORT_PDF_BUTTON": "Exportar PDF",
+      "FIELD": {
+        "LABEL": "Campo",
+        "PLACEHOLDER": "Buscar por campo"
+      },
       "HARDWARE": {
         "LABEL": "Equipo",
         "PLACEHOLDER": "Equipo"
       },
       "SEARCH_BUTTON": "Buscar",
       "TOGGLE_FILTERS_PANEL_BUTTON": "Filtros",
+      "TRIAL": {
+        "LOADING": "Buscando pruebas",
+        "NO_RESULTS": "No se han encontrado pruebas.",
+        "SELECT_REQUIRED": "Selecciona una prueba de la lista.",
+        "LOAD_FAILED_TITLE": "Error al buscar pruebas",
+        "LOAD_FAILED_DETAIL": "No se han podido consultar las pruebas. Modifica el número para volver a intentarlo."
+      },
       "USER": {
         "LABEL": "Usuario",
         "PLACEHOLDER": "Usuario"
+      },
+      "VALUE": {
+        "LABEL": "Valor",
+        "PLACEHOLDER": "Buscar por valor"
       }
     },
     "GENERAL_DATA": {
@@ -218,6 +277,23 @@
       "LABELS": {
         "VALUE": "Valor"
       }
+    },
+    "LIST": {
+      "TITLE": "Registro de eventos",
+      "ENTITY": "Entidad",
+      "CONTEXT": "Contexto",
+      "CHANGES": "Cambios",
+      "OLD_VALUE": "Antes",
+      "NEW_VALUE": "Después",
+      "DETAILS": "Detalle",
+      "EVENT_ID": "ID del evento",
+      "CLIENT_IP": "IP del cliente",
+      "CORRELATION_ID": "ID de correlación",
+      "NO_VALUE": "—",
+      "EMPTY": "No se han encontrado eventos.",
+      "PAGINATION": "Paginación del registro de eventos",
+      "LOAD_FAILED_TITLE": "Error al cargar los eventos",
+      "LOAD_FAILED_DETAIL": "No se ha podido recuperar el registro de eventos. Inténtelo de nuevo más tarde."
     },
     "LIST_LABELS": {
       "ACTION": "Acción",
@@ -1377,6 +1453,8 @@
         "DISCARD_BTN": "Descartar cambios",
         "EMPTY_STATE": "No se han detectado modificaciones durante esta sesión.",
         "LOCAL_CHANGES_DISCARD_WARNING": "Los cambios que todavía no se han enviado solo existen en esta sesión.",
+        "LOAD_FAILED_DETAIL": "No se han podido recuperar las modificaciones de planificación. Inténtelo de nuevo.",
+        "LOAD_FAILED_TITLE": "Error al cargar las modificaciones",
         "SAVE_BTN": "Guardar cambios",
         "TAB_MODIFICATIONS": "Modificaciones",
         "TAB_PLANNING": "Planificación",
@@ -1623,6 +1701,8 @@
         "DISTANCIA_PIQUE_PLACEHOLDER": "Distancia prevista pique",
         "GRADUACION_ESPOLETA_LABEL": "Graduación espoleta",
         "GRADUACION_ESPOLETA_PLACEHOLDER": "Graduación espoleta",
+        "LOAD_ERROR_DETAIL": "No se pudieron cargar los datos del disparo. Inténtalo de nuevo.",
+        "LOAD_ERROR_TITLE": "Error al cargar los datos JLT MAO",
         "MASS_CONFIG_APPLY_BTN": "Aplicar",
         "MASS_CONFIG_BTN": "Aplicar configuración masiva",
         "MASS_CONFIG_CANCEL_BTN": "Cancelar",

@@ -257,6 +257,36 @@ describe('InputSelect', () => {
   });
 
   describe('Two-way binding with model', () => {
+    it.each<AppLocale>(['es-ES', 'en-US'])(
+      'preserves projected numeric state after grouped blur, paste and clearing in %s',
+      async (locale) => {
+        const { fixture } = await render(ProjectedInputWithDirectiveHost, {
+          providers: [{ provide: LOCALE_SIGNAL, useValue: signal<AppLocale>(locale) }],
+        });
+        fixture.componentInstance.value.set({ value: '1234567', unit: 'm/s' });
+        await fixture.whenStable();
+        const input = screen.getByRole('textbox');
+        const user = userEvent.setup();
+        for (let index = 0; index < 2; index++) {
+          await user.click(input);
+          await user.tab();
+          expect(fixture.componentInstance.value()).toEqual({ value: '1234567', unit: 'm/s' });
+          expect(input).toHaveValue(locale === 'es-ES' ? '1.234.567' : '1,234,567');
+        }
+        await user.clear(input);
+        await user.paste(locale === 'es-ES' ? '1234,567890123' : '1234.567890123');
+        await user.tab();
+        expect(fixture.componentInstance.value()).toEqual({ value: '1234.567890123', unit: 'm/s' });
+        await user.clear(input);
+        await user.type(input, '0');
+        await user.tab();
+        expect(fixture.componentInstance.value()).toEqual({ value: '0', unit: 'm/s' });
+        await user.clear(input);
+        await user.tab();
+        expect(fixture.componentInstance.value()).toEqual({ value: '', unit: 'm/s' });
+      },
+    );
+
     it.each(['es-ES', 'en-US'] as const)(
       'should emit ungrouped canonical strings while displaying %s decimals',
       async (locale) => {

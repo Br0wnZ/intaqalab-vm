@@ -132,6 +132,7 @@
     "OPTIONAL": "Optional",
     "REGISTER": "Registrieren",
     "REQUIRED_FIELD": "Pflichtfeld",
+    "RETRY": "Erneut versuchen",
     "RETURN": "Zurück",
     "SAVE": "Speichern",
     "SAVING_CHANGES": "Änderungen werden gespeichert",
@@ -144,6 +145,24 @@
     "TITLE": "Dokument löschen"
   },
   "EVENT_LOG": {
+    "ACTIONS": {
+      "ASSIGN_RESOURCES": "Ressourcen zuweisen",
+      "CREATE": "Erstellen",
+      "DELETE": "Löschen",
+      "DISABLE": "Deaktivieren",
+      "ENABLE": "Aktivieren",
+      "EXECUTE": "Ausführen",
+      "LINK": "Verknüpfen",
+      "UNLINK": "Verknüpfung aufheben",
+      "UPDATE": "Bearbeiten"
+    },
+    "CATEGORIES": {
+      "ADMINISTRATIVE_CONTROL": "Verwaltungskontrolle",
+      "CATALOGS": "Kataloge",
+      "EXECUTION": "Durchführung",
+      "PLANNING": "Planung",
+      "WAREHOUSE": "Lager"
+    },
     "DOCUMENTS": {
       "ACTIONS": {
         "ADD": "Hinzufügen",
@@ -179,12 +198,37 @@
         "TEST_PLAN": "Versuchsplan"
       }
     },
+    "EXPORT": {
+      "TITLE": "Excel-Spalten",
+      "DESCRIPTION": "Wählen Sie die zu exportierenden Spalten aus. Die verfügbaren Kontexte und Attribute stammen von der aktuellen Seite.",
+      "SELECT_REQUIRED": "Wählen Sie mindestens eine Spalte aus.",
+      "OPERATION": "Vorgang",
+      "ENTITY_TYPE": "Entitätstyp",
+      "ATTRIBUTES": "Attribute"
+    },
     "FILTERS": {
       "ACTION": {
         "LABEL": "Aktion",
         "PLACEHOLDER": "Aktion"
       },
+      "ACTOR": {
+        "LABEL": "Benutzer",
+        "PLACEHOLDER": "Nach Benutzer suchen"
+      },
+      "BULK": "Massenvorgang",
+      "CATEGORY": {
+        "LABEL": "Kategorie",
+        "PLACEHOLDER": "Kategorie"
+      },
       "CLEAN_BUTTON": "Filter zurücksetzen",
+      "OCCURRED_AT_FROM": {
+        "LABEL": "Datum und Uhrzeit von",
+        "PLACEHOLDER": "Datum und Uhrzeit von"
+      },
+      "OCCURRED_AT_TO": {
+        "LABEL": "Datum und Uhrzeit bis",
+        "PLACEHOLDER": "Datum und Uhrzeit bis"
+      },
       "DATE": {
         "ERROR": "Ein Enddatum ist erforderlich",
         "LABEL": "Datum",
@@ -193,15 +237,30 @@
       },
       "EXPORT_EXCEL_BUTTON": "Excel exportieren",
       "EXPORT_PDF_BUTTON": "PDF exportieren",
+      "FIELD": {
+        "LABEL": "Feld",
+        "PLACEHOLDER": "Nach Feld suchen"
+      },
       "HARDWARE": {
         "LABEL": "Gerät",
         "PLACEHOLDER": "Gerät"
       },
       "SEARCH_BUTTON": "Suchen",
       "TOGGLE_FILTERS_PANEL_BUTTON": "Filter",
+      "TRIAL": {
+        "LOADING": "Versuche werden gesucht",
+        "NO_RESULTS": "Keine Versuche gefunden.",
+        "SELECT_REQUIRED": "Wählen Sie einen Versuch aus der Liste aus.",
+        "LOAD_FAILED_TITLE": "Fehler bei der Versuchssuche",
+        "LOAD_FAILED_DETAIL": "Die Versuche konnten nicht abgerufen werden. Ändern Sie die Nummer, um es erneut zu versuchen."
+      },
       "USER": {
         "LABEL": "Benutzer",
         "PLACEHOLDER": "Benutzer"
+      },
+      "VALUE": {
+        "LABEL": "Wert",
+        "PLACEHOLDER": "Nach Wert suchen"
       }
     },
     "GENERAL_DATA": {
@@ -218,6 +277,23 @@
       "LABELS": {
         "VALUE": "Wert"
       }
+    },
+    "LIST": {
+      "TITLE": "Ereignisprotokoll",
+      "ENTITY": "Entität",
+      "CONTEXT": "Kontext",
+      "CHANGES": "Änderungen",
+      "OLD_VALUE": "Vorher",
+      "NEW_VALUE": "Nachher",
+      "DETAILS": "Details",
+      "EVENT_ID": "Ereignis-ID",
+      "CLIENT_IP": "Client-IP",
+      "CORRELATION_ID": "Korrelations-ID",
+      "NO_VALUE": "—",
+      "EMPTY": "Keine Ereignisse gefunden.",
+      "PAGINATION": "Seitennavigation des Ereignisprotokolls",
+      "LOAD_FAILED_TITLE": "Fehler beim Laden der Ereignisse",
+      "LOAD_FAILED_DETAIL": "Das Ereignisprotokoll konnte nicht abgerufen werden. Bitte versuchen Sie es später erneut."
     },
     "LIST_LABELS": {
       "ACTION": "Aktion",
@@ -1377,6 +1453,8 @@
         "DISCARD_BTN": "Änderungen verwerfen",
         "EMPTY_STATE": "Während dieser Sitzung wurden keine Änderungen erkannt.",
         "LOCAL_CHANGES_DISCARD_WARNING": "Noch nicht übermittelte Änderungen existieren nur in dieser Sitzung.",
+        "LOAD_FAILED_DETAIL": "Planungsänderungen konnten nicht abgerufen werden. Bitte versuchen Sie es erneut.",
+        "LOAD_FAILED_TITLE": "Änderungen konnten nicht geladen werden",
         "SAVE_BTN": "Änderungen speichern",
         "TAB_MODIFICATIONS": "Änderungen",
         "TAB_PLANNING": "Planung",
@@ -1623,6 +1701,8 @@
         "DISTANCIA_PIQUE_PLACEHOLDER": "Erwartete Aufpralldistanz",
         "GRADUACION_ESPOLETA_LABEL": "Zündereinstellung",
         "GRADUACION_ESPOLETA_PLACEHOLDER": "Zündereinstellung",
+        "LOAD_ERROR_DETAIL": "Die Schussdaten konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
+        "LOAD_ERROR_TITLE": "JLT-MAO-Daten konnten nicht geladen werden",
         "MASS_CONFIG_APPLY_BTN": "Anwenden",
         "MASS_CONFIG_BTN": "Massenkonfiguration anwenden",
         "MASS_CONFIG_CANCEL_BTN": "Abbrechen",
