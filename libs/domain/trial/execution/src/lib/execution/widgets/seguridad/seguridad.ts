@@ -1,14 +1,5 @@
 import type { Signal } from '@angular/core';
-import {
-  Component,
-  ViewEncapsulation,
-  computed,
-  effect,
-  inject,
-  input,
-  signal,
-  untracked,
-} from '@angular/core';
+import { Component, ViewEncapsulation, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -19,6 +10,7 @@ import { injectTrialShots } from '@intaqalab/data-access-planning';
 import { IntaIconComponent } from '@intaqalab/ui';
 import { TranslatePipe } from '@ngx-translate/core';
 
+import type { SeguridadState } from '../../../+state/execution-state.models';
 import { ExecutionStore } from '../../../+state/execution.store';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import type { WidgetFormState } from '../../models/execution-grid.models';
@@ -156,7 +148,7 @@ interface SeguridadSelectsModel {
             <div class="grid grid-cols-3 gap-2">
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CAMARA_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.pruebaCamara">
+                <mat-select [formField]="myForm.pruebaCamara" (selectionChange)="onDraftChanged()">
                   @for (opt of camaraOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -164,7 +156,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.GRABADOR_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.pruebaGrabador">
+                <mat-select [formField]="myForm.pruebaGrabador" (selectionChange)="onDraftChanged()">
                   @for (opt of grabadorOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -172,7 +164,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CANAL_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.pruebaCanal">
+                <mat-select [formField]="myForm.pruebaCanal" (selectionChange)="onDraftChanged()">
                   @for (opt of canalOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -186,7 +178,7 @@ interface SeguridadSelectsModel {
                 rows="5"
                 class="resize-none"
                 [value]="pruebaTexto() ?? ''"
-                (input)="pruebaTexto.set(pruebaInput.value || null)"
+                (input)="pruebaTexto.set(pruebaInput.value || null); onDraftChanged()"
                 #pruebaInput
               ></textarea>
             </mat-form-field>
@@ -199,7 +191,7 @@ interface SeguridadSelectsModel {
             <div class="grid grid-cols-3 gap-2">
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CAMARA_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.blancoCamara">
+                <mat-select [formField]="myForm.blancoCamara" (selectionChange)="onDraftChanged()">
                   @for (opt of camaraOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -207,7 +199,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.GRABADOR_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.blancoGrabador">
+                <mat-select [formField]="myForm.blancoGrabador" (selectionChange)="onDraftChanged()">
                   @for (opt of grabadorOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -215,7 +207,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CANAL_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.blancoCanal">
+                <mat-select [formField]="myForm.blancoCanal" (selectionChange)="onDraftChanged()">
                   @for (opt of canalOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -229,7 +221,7 @@ interface SeguridadSelectsModel {
                 rows="4"
                 class="resize-none"
                 [value]="blancoTexto() ?? ''"
-                (input)="blancoTexto.set(blancoInput.value || null)"
+                (input)="blancoTexto.set(blancoInput.value || null); onDraftChanged()"
                 #blancoInput
               ></textarea>
             </mat-form-field>
@@ -240,7 +232,7 @@ interface SeguridadSelectsModel {
             <div class="grid grid-cols-3 gap-2">
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CAMARA_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.bocaCamara">
+                <mat-select [formField]="myForm.bocaCamara" (selectionChange)="onDraftChanged()">
                   @for (opt of camaraOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -248,7 +240,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.GRABADOR_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.bocaGrabador">
+                <mat-select [formField]="myForm.bocaGrabador" (selectionChange)="onDraftChanged()">
                   @for (opt of grabadorOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -256,7 +248,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CANAL_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.bocaCanal">
+                <mat-select [formField]="myForm.bocaCanal" (selectionChange)="onDraftChanged()">
                   @for (opt of canalOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -270,7 +262,7 @@ interface SeguridadSelectsModel {
                 rows="4"
                 class="resize-none"
                 [value]="bocaTexto() ?? ''"
-                (input)="bocaTexto.set(bocaInput.value || null)"
+                (input)="bocaTexto.set(bocaInput.value || null); onDraftChanged()"
                 #bocaInput
               ></textarea>
             </mat-form-field>
@@ -281,7 +273,7 @@ interface SeguridadSelectsModel {
             <div class="grid grid-cols-3 gap-2">
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CAMARA_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.cierreCamara">
+                <mat-select [formField]="myForm.cierreCamara" (selectionChange)="onDraftChanged()">
                   @for (opt of camaraOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -289,7 +281,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.GRABADOR_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.cierreGrabador">
+                <mat-select [formField]="myForm.cierreGrabador" (selectionChange)="onDraftChanged()">
                   @for (opt of grabadorOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -297,7 +289,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CANAL_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.cierreCanal">
+                <mat-select [formField]="myForm.cierreCanal" (selectionChange)="onDraftChanged()">
                   @for (opt of canalOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -311,7 +303,7 @@ interface SeguridadSelectsModel {
                 rows="4"
                 class="resize-none"
                 [value]="cierreTexto() ?? ''"
-                (input)="cierreTexto.set(cierreInput.value || null)"
+                (input)="cierreTexto.set(cierreInput.value || null); onDraftChanged()"
                 #cierreInput
               ></textarea>
             </mat-form-field>
@@ -322,7 +314,7 @@ interface SeguridadSelectsModel {
             <div class="grid grid-cols-3 gap-2">
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CAMARA_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.piqueCamara">
+                <mat-select [formField]="myForm.piqueCamara" (selectionChange)="onDraftChanged()">
                   @for (opt of camaraOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -330,7 +322,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.GRABADOR_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.piqueGrabador">
+                <mat-select [formField]="myForm.piqueGrabador" (selectionChange)="onDraftChanged()">
                   @for (opt of grabadorOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -338,7 +330,7 @@ interface SeguridadSelectsModel {
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
                 <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.SEGURIDAD.CANAL_LABEL' | translate }}</mat-label>
-                <mat-select [formField]="myForm.piqueCanal">
+                <mat-select [formField]="myForm.piqueCanal" (selectionChange)="onDraftChanged()">
                   @for (opt of canalOptions(); track opt.value) {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
@@ -352,7 +344,7 @@ interface SeguridadSelectsModel {
                 rows="4"
                 class="resize-none"
                 [value]="piqueTexto() ?? ''"
-                (input)="piqueTexto.set(piqueInput.value || null)"
+                (input)="piqueTexto.set(piqueInput.value || null); onDraftChanged()"
                 #piqueInput
               ></textarea>
             </mat-form-field>
@@ -416,6 +408,10 @@ export class SeguridadWidget extends BaseFormWidgetComponent {
   // ── Form model (selects) ──────────────────────────────────────────────────
   protected readonly formModel = signal<SeguridadSelectsModel>(this.#selectsFromStore());
   protected readonly myForm = form(this.formModel);
+  readonly #activeDraftSelection = signal({
+    serie: this.formModel().serie,
+    disparo: this.formModel().disparo,
+  });
 
   // ── Text signals (textareas) ──────────────────────────────────────────────
   protected readonly pruebaTexto = signal<string | null>(this.#store.seguridad().prueba.texto);
@@ -459,29 +455,33 @@ export class SeguridadWidget extends BaseFormWidgetComponent {
       });
       if (this.#hasManualSelection || !selection.serie || !selection.disparo) return;
       untracked(() => {
-        this.formModel.update((current) => ({ ...current, ...selection }));
-        this.#savedSnapshot.set(this.#currentSnapshot());
+        this.#switchShot(selection.serie, selection.disparo);
       });
     });
   }
 
   onSerieSelected(serie: string | null): void {
     this.#hasManualSelection = true;
-    this.formModel.update((current) => ({ ...current, serie }));
-    this.formModel.update((current) => ({ ...current, disparo: this.disparoOptions()[0]?.value ?? null }));
+    const disparo =
+      buildDisparoOptions({
+        selectedSerie: serie,
+        executionProgress: this.#store.executionProgress(),
+        planningSeries: this.#trialShots.series() ?? this.#store.planningSeries(),
+        storedOptions: this.#store.seguridad().disparoOptions,
+      })[0]?.value ?? null;
+    this.#switchShot(serie, disparo);
   }
 
   onDisparoSelected(disparo: string | null): void {
     this.#hasManualSelection = true;
-    this.formModel.update((current) => ({ ...current, disparo }));
+    this.#switchShot(this.formModel().serie, disparo);
   }
 
   setCurrentShot(): void {
-    this.formModel.update((m) => ({
-      ...m,
-      serie: this.#store.activeSerieId() ?? m.serie,
-      disparo: this.#store.activeShotId() ?? m.disparo,
-    }));
+    this.#switchShot(
+      this.#store.activeSerieId() ?? this.formModel().serie,
+      this.#store.activeShotId() ?? this.formModel().disparo,
+    );
   }
 
   setTab(tab: SeguridadTab): void {
@@ -489,36 +489,33 @@ export class SeguridadWidget extends BaseFormWidgetComponent {
   }
 
   resetForm(): void {
-    this.formModel.set(this.#selectsFromStore());
-    const stored = this.#store.seguridad();
-    this.pruebaTexto.set(stored.prueba.texto);
-    this.blancoTexto.set(stored.blanco.texto);
-    this.bocaTexto.set(stored.boca.texto);
-    this.cierreTexto.set(stored.cierre.texto);
-    this.piqueTexto.set(stored.pique.texto);
+    const { serie, disparo } = this.#activeDraftSelection();
+    const key = this.#draftKey(serie, disparo);
+    const baseline = key ? this.#store.seguridadShotDrafts()[key]?.baseline : undefined;
+    const restored = baseline ?? this.#emptyShotState(serie, disparo);
+    if (key) this.#store.updateSeguridadShotDraft(key, restored);
+    this.#applyShotState(restored);
     this.#savedSnapshot.set(this.#currentSnapshot());
     this.shotLock.lock();
   }
 
   async saveForm(): Promise<void> {
     if (this.shotLock.readOnly()) return;
-    const m = this.formModel();
-    this.#store.updateSeguridad({
-      serie: m.serie,
-      disparo: m.disparo,
-      prueba: { camara: m.pruebaCamara, grabador: m.pruebaGrabador, canal: m.pruebaCanal, texto: this.pruebaTexto() },
-      blanco: { camara: m.blancoCamara, grabador: m.blancoGrabador, canal: m.blancoCanal, texto: this.blancoTexto() },
-      boca: { camara: m.bocaCamara, grabador: m.bocaGrabador, canal: m.bocaCanal, texto: this.bocaTexto() },
-      cierre: { camara: m.cierreCamara, grabador: m.cierreGrabador, canal: m.cierreCanal, texto: this.cierreTexto() },
-      pique: { camara: m.piqueCamara, grabador: m.piqueGrabador, canal: m.piqueCanal, texto: this.piqueTexto() },
-    });
+    const { serie, disparo } = this.#activeDraftSelection();
+    const stateForShot = this.#stateFromForm(serie, disparo);
+    this.#store.updateSeguridad(stateForShot);
+    const key = this.#draftKey(serie, disparo);
+    if (key) this.#store.saveSeguridadShotDraft(key, stateForShot);
     this.#savedSnapshot.set(this.#currentSnapshot());
     this.shotLock.lock();
   }
 
+  onDraftChanged(): void {
+    this.#persistCurrentDraft();
+  }
+
   // ── Private helpers ───────────────────────────────────────────────────────
-  #selectsFromStore(): SeguridadSelectsModel {
-    const s = this.#store.seguridad();
+  #selectsFromState(s: SeguridadState): SeguridadSelectsModel {
     return {
       serie: s.serie,
       disparo: s.disparo,
@@ -538,6 +535,117 @@ export class SeguridadWidget extends BaseFormWidgetComponent {
       piqueGrabador: s.pique.grabador,
       piqueCanal: s.pique.canal,
     };
+  }
+
+  #selectsFromStore(): SeguridadSelectsModel {
+    return this.#selectsFromState(this.#store.seguridad());
+  }
+
+  #draftKey(serie: string | null, disparo: string | null): string | null {
+    return serie && disparo ? JSON.stringify([serie, disparo]) : null;
+  }
+
+  #switchShot(serie: string | null, disparo: string | null): void {
+    const currentSelection = this.#activeDraftSelection();
+    const currentKey = this.#draftKey(currentSelection.serie, currentSelection.disparo);
+    const nextKey = this.#draftKey(serie, disparo);
+
+    if (currentKey === nextKey) {
+      if (nextKey && !this.#store.seguridadShotDrafts()[nextKey]) {
+        const currentState = this.#stateFromForm(serie, disparo);
+        this.#store.initializeSeguridadShotDraft(nextKey, currentState);
+      }
+      this.formModel.update((current) => ({ ...current, serie, disparo }));
+      this.#savedSnapshot.set(this.#currentSnapshot());
+      return;
+    }
+
+    this.#persistCurrentDraft();
+    this.#activeDraftSelection.set({ serie, disparo });
+    this.formModel.update((current) => ({ ...current, serie, disparo }));
+
+    if (!nextKey) {
+      this.#applyShotState(this.#emptyShotState(serie, disparo));
+      this.#savedSnapshot.set(this.#currentSnapshot());
+      this.shotLock.lock();
+      return;
+    }
+
+    const savedDraft = this.#store.seguridadShotDrafts()[nextKey];
+    const nextState = savedDraft?.draft ?? this.#emptyShotState(serie, disparo);
+    if (!savedDraft) this.#store.initializeSeguridadShotDraft(nextKey, nextState);
+    this.#applyShotState(nextState);
+    this.#savedSnapshot.set(this.#currentSnapshot());
+    this.shotLock.lock();
+  }
+
+  #persistCurrentDraft(): void {
+    const { serie, disparo } = this.#activeDraftSelection();
+    const key = this.#draftKey(serie, disparo);
+    if (!key) return;
+    const currentState = this.#stateFromForm(serie, disparo);
+    if (!this.#store.seguridadShotDrafts()[key]) {
+      this.#store.initializeSeguridadShotDraft(key, currentState);
+    }
+    this.#store.updateSeguridadShotDraft(key, currentState);
+  }
+
+  #stateFromForm(serie: string | null, disparo: string | null): SeguridadState {
+    const model = this.formModel();
+    return {
+      ...this.#store.seguridad(),
+      serie,
+      disparo,
+      prueba: {
+        camara: model.pruebaCamara,
+        grabador: model.pruebaGrabador,
+        canal: model.pruebaCanal,
+        texto: this.pruebaTexto(),
+      },
+      blanco: {
+        camara: model.blancoCamara,
+        grabador: model.blancoGrabador,
+        canal: model.blancoCanal,
+        texto: this.blancoTexto(),
+      },
+      boca: { camara: model.bocaCamara, grabador: model.bocaGrabador, canal: model.bocaCanal, texto: this.bocaTexto() },
+      cierre: {
+        camara: model.cierreCamara,
+        grabador: model.cierreGrabador,
+        canal: model.cierreCanal,
+        texto: this.cierreTexto(),
+      },
+      pique: {
+        camara: model.piqueCamara,
+        grabador: model.piqueGrabador,
+        canal: model.piqueCanal,
+        texto: this.piqueTexto(),
+      },
+    };
+  }
+
+  #emptyShotState(serie: string | null, disparo: string | null): SeguridadState {
+    const block = { camara: null, grabador: null, canal: null, texto: null };
+    return {
+      ...this.#store.seguridad(),
+      serie,
+      disparo,
+      prueba: { ...block },
+      blanco: { ...block },
+      boca: { ...block },
+      cierre: { ...block },
+      pique: { ...block },
+    };
+  }
+
+  #applyShotState(stateForShot: SeguridadState): void {
+    this.formModel.set(this.#selectsFromState(stateForShot));
+    this.pruebaTexto.set(stateForShot.prueba.texto);
+    this.blancoTexto.set(stateForShot.blanco.texto);
+    this.bocaTexto.set(stateForShot.boca.texto);
+    this.cierreTexto.set(stateForShot.cierre.texto);
+    this.piqueTexto.set(stateForShot.pique.texto);
+    this.#store.updateSeguridad(stateForShot);
   }
 
   #currentSnapshot() {

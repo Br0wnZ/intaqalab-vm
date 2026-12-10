@@ -109,11 +109,28 @@ describe('TrayectografiaIntroductionWidget', () => {
     expect(fixture.componentInstance.formState().dirty).toBe(true);
   });
 
+  it('keeps trajectography tab values isolated per radar in memory', async () => {
+    const { fixture } = await renderWidget();
+    const trajectoriesTab = fixture.componentInstance.trayectoriasTab();
+    if (!trajectoriesTab) throw new Error('Trajectography tab is missing');
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-1', disparo: 'shot-1' });
+    fixture.componentInstance.onDisparoSelected('shot-1');
+
+    fixture.componentInstance.onEquipoChange('radar-01');
+    trajectoriesTab['alcanceField'].set({ value: '12', unit: 'm' });
+    fixture.componentInstance.onEquipoChange('radar-02');
+    expect(trajectoriesTab['alcanceField']()).toBeNull();
+    trajectoriesTab['alcanceField'].set({ value: '22', unit: 'm' });
+
+    fixture.componentInstance.onEquipoChange('radar-01');
+    expect(trajectoriesTab['alcanceField']()).toEqual({ value: '12', unit: 'm' });
+    fixture.componentInstance.onEquipoChange('radar-02');
+    expect(trajectoriesTab['alcanceField']()).toEqual({ value: '22', unit: 'm' });
+  });
+
   it('tab trayectorias is visible by default', async () => {
     await renderWidget();
-    const [trayEquipoLabel] = screen.getAllByText(
-      'TRIAL_EXECUTION.WIDGETS.TRAYECTOGRAFIA_INTRODUCTION.EQUIPO_LABEL',
-    );
+    const [trayEquipoLabel] = screen.getAllByText('TRIAL_EXECUTION.WIDGETS.TRAYECTOGRAFIA_INTRODUCTION.EQUIPO_LABEL');
     expect(trayEquipoLabel).toBeVisible();
   });
 

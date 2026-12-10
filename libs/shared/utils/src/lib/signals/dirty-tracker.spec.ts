@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 
-import { createDirtyTracker, deepEqual } from './dirty-tracker';
+import { createDirtyFlag, createDirtyTracker, deepEqual } from './dirty-tracker';
 
 describe('deepEqual', () => {
   it('returns true for identical primitives', () => {
@@ -80,5 +80,19 @@ describe('createDirtyTracker', () => {
 
     tracker.syncSnapshot();
     expect(tracker.isDirty()).toBe(false);
+  });
+});
+
+describe('createDirtyFlag', () => {
+  it('marks loaded data as pending save until explicitly cleaned', () => {
+    const dirtyFlag = createDirtyFlag();
+
+    expect(dirtyFlag.isDirty()).toBe(false);
+
+    dirtyFlag.markDirty();
+    expect(dirtyFlag.isDirty()).toBe(true);
+
+    dirtyFlag.markClean();
+    expect(dirtyFlag.isDirty()).toBe(false);
   });
 });

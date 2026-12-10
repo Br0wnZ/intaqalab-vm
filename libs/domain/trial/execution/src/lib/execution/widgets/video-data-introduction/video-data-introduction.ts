@@ -17,10 +17,11 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { injectTrialShots } from '@intaqalab/data-access-planning';
 import { IntaIconComponent } from '@intaqalab/ui';
-import { createDirtyTracker } from '@intaqalab/utils';
+import { deepEqual } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { ExecutionStore } from '../../../+state/execution.store';
+import type { VideoEquipmentDraft } from '../../../+state/features/video-data-introduction.feature';
 import {
   EquipmentSelectionService,
   ShotVideoService,
@@ -35,6 +36,7 @@ import type { WidgetFormState } from '../../models/execution-grid.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { FormTouchDirective } from '../directives/form-touch.directive';
+import { uniqueEquipmentSelectorOptions, zipEquipmentSelectionRows } from '../utils/equipment-selector-options';
 import { createSelectionGuard, shotSelectionKey } from '../utils/selection-guard';
 import {
   buildDisparoOptions,
@@ -317,6 +319,10 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
   readonly #selectionKey = computed(() => shotSelectionKey(this.selectorModel().serie, this.selectorModel().disparo));
   readonly #selectionGuard = createSelectionGuard(() => this.#selectionKey());
   readonly #initialVideoEquipments = injectInitialVideoEquipments(() => this.selectorModel().tipoVideo);
+  readonly #activeShotSelection = signal({
+    serie: this.#store.videoDataIntroduction().serie,
+    disparo: this.#store.videoDataIntroduction().disparo,
+  });
 
   // ── Datos desde el store y API ────────────────────────────────────────────
 
@@ -353,7 +359,6 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
     ];
 
     const result: Array<{ value: string; label: string }> = [];
-    const seen = new Set<string>();
 
     const addOption = (
       camId: string | null,
@@ -363,8 +368,7 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
       channel: number | string | null,
     ) => {
       const value = buildVideoEquipmentCombinedValue(camId, recId, channel);
-      if (!value || seen.has(value)) return;
-      seen.add(value);
+      if (!value) return;
 
       const chStr =
         channel !== null && channel !== undefined && channel !== '' ? String(channel).padStart(2, '0') : null;
@@ -380,32 +384,28 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
     };
 
     if (cameraSelections.length > 0) {
-      for (const cam of cameraSelections) {
-        const camStrId = String(cam.equipmentItemId);
-        const camItem = calibryCameras.find((item) => matchesEquipmentId(new Set([camStrId]), item.id));
-        const camId = camItem?.id ?? camStrId;
-        const camLabel = camItem?.label ?? `Cámara ${camId}`;
+      const cameras = cameraSelections.map((camera) => {
+        const rawId = String(camera.equipmentItemId);
+        const item = calibryCameras.find((candidate) => matchesEquipmentId(new Set([rawId]), candidate.id));
+        const id = item?.id ?? rawId;
+        return { id, label: item?.label ?? `Cámara ${id}`, channel: camera.channel };
+      });
+      const recorders = recorderSelections.map((recorder) => {
+        const rawId = String(recorder.equipmentItemId);
+        const item = calibryRecorders.find((candidate) => matchesEquipmentId(new Set([rawId]), candidate.id));
+        const id = item?.id ?? rawId;
+        return { id, label: item?.label ?? `Grabador ${id}`, channel: recorder.channel };
+      });
 
-        const matchingRecorders =
-          cam.channel !== null && cam.channel !== undefined
-            ? recorderSelections.filter((r) => r.channel === cam.channel)
-            : recorderSelections;
-
-        const effectiveRecorders = matchingRecorders.length > 0 ? matchingRecorders : recorderSelections;
-
-        if (effectiveRecorders.length > 0) {
-          for (const rec of effectiveRecorders) {
-            const recStrId = String(rec.equipmentItemId);
-            const recItem = calibryRecorders.find((item) => matchesEquipmentId(new Set([recStrId]), item.id));
-            const recId = recItem?.id ?? recStrId;
-            const recLabel = recItem?.label ?? `Grabador ${recId}`;
-            const channel = cam.channel ?? rec.channel ?? null;
-
-            addOption(camId, camLabel, recId, recLabel, channel);
-          }
-        } else {
-          addOption(camId, camLabel, null, null, cam.channel ?? null);
-        }
+      for (const [camera, recorder] of zipEquipmentSelectionRows([cameras, recorders])) {
+        if (!camera) continue;
+        addOption(
+          camera.id,
+          camera.label,
+          recorder?.id ?? null,
+          recorder?.label ?? null,
+          camera.channel ?? recorder?.channel ?? null,
+        );
       }
     } else if (recorderSelections.length > 0) {
       for (const rec of recorderSelections) {
@@ -418,7 +418,7 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
       }
     }
 
-    return result;
+    return uniqueEquipmentSelectorOptions(result);
   });
 
   /** Lista de cámaras Calibry disponibles (filtradas por tipo de vídeo / items API) */
@@ -535,7 +535,17 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
     selectedSerieId: () => this.selectorModel().serie,
     selectedShotId: () => this.selectorModel().disparo,
   });
-  readonly #dirtyTracker = createDirtyTracker(() => this.#editableValues());
+  readonly #activeVideoSelection = signal<Pick<VideoDataIntroductionForm, 'tipoVideo' | 'equipment'>>({
+    tipoVideo: this.selectorModel().tipoVideo,
+    equipment: this.selectorModel().equipment,
+  });
+  readonly #currentEquipmentKey = computed(() => {
+    const { serie, disparo } = this.#activeShotSelection();
+    const { tipoVideo, equipment } = this.#activeVideoSelection();
+    return serie && disparo && tipoVideo && equipment
+      ? this.#equipmentDraftKey(serie, disparo, tipoVideo, equipment)
+      : null;
+  });
   protected readonly touchRef = viewChild('touch', { read: FormTouchDirective });
 
   constructor() {
@@ -594,18 +604,32 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
 
   readonly formState: Signal<WidgetFormState> = computed(() => ({
     widgetId: this.widgetId(),
-    dirty: this.#dirtyTracker.isDirty(),
+    dirty: this.isDirty(),
     touched: this.touchRef()?.touched() ?? false,
     valid: this.form().valid(),
-    hasChanges: this.#dirtyTracker.isDirty(),
+    hasChanges: this.isDirty(),
   }));
 
+  protected readonly isDirty = computed(() => {
+    const key = this.#currentEquipmentKey();
+    const { tipoVideo, equipment } = this.#activeVideoSelection();
+    if (!key || !tipoVideo || !equipment) return false;
+    const entry = this.#store.videoEquipmentDrafts()[key];
+    return !deepEqual(this.#currentDraft(), entry?.baseline ?? this.#emptyDraft(tipoVideo, equipment));
+  });
+
   updateTipoVideo(tipo: 'AV' | 'C'): void {
+    this.#persistCurrentVideoDraft();
     this.selectorModel.update((value) => ({ ...value, tipoVideo: tipo }));
-    this.#applyRemoteBlock(tipo, this.#remoteVideoData());
+    const currentEquipment = this.#activeVideoSelection().equipment;
+    const matchingOption = this.equipmentOptions().find((option) => option.value === currentEquipment);
+    const equipment = matchingOption?.value ?? this.equipmentOptions()[0]?.value ?? currentEquipment;
+    this.#activeVideoSelection.set({ tipoVideo: tipo, equipment });
+    this.#applySelectedVideoConfiguration(tipo, equipment);
   }
 
   onEquipmentSelected(value: string | null): void {
+    this.#persistCurrentVideoDraft();
     const { camera, grabador, canal } = splitVideoEquipmentCombinedValue(value);
     this.selectorModel.update((current) => ({
       ...current,
@@ -614,10 +638,13 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
       grabador,
       canal,
     }));
+    this.#activeVideoSelection.set({ tipoVideo: this.selectorModel().tipoVideo, equipment: value });
     this.#store.updateVideoDataIntroduction({ camera, grabador, canal });
+    this.#applySelectedVideoConfiguration(this.selectorModel().tipoVideo, value);
   }
 
   onSerieSelected(serie: string | null): void {
+    this.#persistCurrentVideoDraft();
     this.selectorModel.update((value) => ({ ...value, serie }));
     const disparo = this.disparoOptions()[0]?.value ?? null;
     if (serie && disparo) {
@@ -626,10 +653,13 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
     }
     this.selectorModel.update((value) => ({ ...value, disparo }));
     this.#store.updateVideoDataIntroduction({ serie, disparo });
+    this.#activeShotSelection.set({ serie, disparo });
   }
 
   onDisparoSelected(disparo: string | null): void {
+    this.#persistCurrentVideoDraft();
     this.selectorModel.update((value) => ({ ...value, disparo }));
+    this.#activeShotSelection.set({ serie: this.selectorModel().serie, disparo });
     this.#store.updateVideoDataIntroduction({ disparo });
     void this.#loadSelectedShotData();
   }
@@ -655,6 +685,7 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
         this.updateResultadoObservado('');
       }
     }
+    this.#persistCurrentVideoDraft();
   }
 
   onNumericKeydown(event: KeyboardEvent): void {
@@ -679,6 +710,7 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
       }
     }
     this.selectorModel.update((value) => ({ ...value, resultadoObservado: sanitized }));
+    this.#persistCurrentVideoDraft();
   }
 
   onResultadoBlur(): void {
@@ -693,10 +725,13 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
         }
       }
     }
+    this.#persistCurrentVideoDraft();
   }
 
   updateObservaciones(observaciones: string): void {
     this.selectorModel.update((value) => ({ ...value, observaciones }));
+    this.#store.updateVideoDataIntroduction({ observaciones });
+    this.#persistCurrentVideoDraft();
   }
 
   resetToCurrentShot(): void {
@@ -710,47 +745,51 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
   resetForm(): void {
     const stored = this.#store.videoDataIntroduction();
     const equipment = buildVideoEquipmentCombinedValue(stored.camera, stored.grabador, stored.canal);
-    this.selectorModel.set({
+    this.#persistCurrentVideoDraft();
+    this.selectorModel.update((current) => ({
+      ...current,
       serie: stored.serie,
       disparo: stored.disparo,
       tipoVideo: stored.tipoVideo,
-      equipment,
-      camera: stored.camera,
-      grabador: stored.grabador,
-      canal: stored.canal,
-      magnitud: stored.magnitud,
-      resultadoObservado: stored.resultadoObservado ?? '',
-      observaciones: stored.observaciones ?? '',
-    });
+    }));
+    this.#activeShotSelection.set({ serie: stored.serie, disparo: stored.disparo });
+    this.#activeVideoSelection.set({ tipoVideo: stored.tipoVideo, equipment });
+    const baseline = this.#findVideoDraft(stored.tipoVideo, equipment)?.baseline;
+    this.#applySelectedVideoConfiguration(stored.tipoVideo, equipment, baseline ?? undefined);
     this.shotLock.lock();
-    this.#dirtyTracker.syncSnapshot();
   }
 
   async saveForm(): Promise<void> {
     if (this.shotLock.readOnly()) return;
-    const { serie, disparo, tipoVideo, camera, grabador, canal, magnitud, resultadoObservado, observaciones } =
-      this.selectorModel();
+    this.#persistCurrentVideoDraft();
+    const { serie, disparo } = this.#activeShotSelection();
+    const { tipoVideo, equipment } = this.#activeVideoSelection();
+    const formValue = this.selectorModel();
     this.#store.updateVideoDataIntroduction({
       serie,
       disparo,
       tipoVideo,
-      camera,
-      grabador,
-      canal,
-      magnitud,
-      resultadoObservado,
-      observaciones,
+      camera: formValue.camera,
+      grabador: formValue.grabador,
+      canal: formValue.canal,
+      magnitud: formValue.magnitud,
+      resultadoObservado: formValue.resultadoObservado,
+      observaciones: formValue.observaciones,
     });
 
     const fireTrialId = this.#store.fireTrialId();
-    const payload = mapVideoFormToRequest(this.selectorModel(), this.#remoteVideoData());
-    if (!fireTrialId || !serie || !disparo || !payload) return;
+    const responseForEquipment = this.#responseForEquipment(tipoVideo, equipment);
+    const payload = mapVideoFormToRequest({ ...formValue, tipoVideo, equipment }, responseForEquipment);
+    if (!fireTrialId || !serie || !disparo || !tipoVideo || !equipment || !payload) return;
 
     try {
       const response = await this.#shotVideoService.updateShotVideoData(fireTrialId, serie, disparo, payload);
       this.#remoteVideoData.set(response);
+      this.#cacheRemoteVideoDrafts(response);
+      const savedDraft = this.#draftFromResponse(response, tipoVideo, equipment);
+      this.#store.saveVideoEquipmentDraft(this.#equipmentDraftKey(serie, disparo, tipoVideo, equipment), savedDraft);
+      this.#applySelectedVideoConfiguration(tipoVideo, equipment, savedDraft);
       this.shotLock.lock();
-      this.#dirtyTracker.syncSnapshot();
     } catch (error) {
       console.error('Failed to save shot video data', error);
       throw error;
@@ -758,7 +797,9 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
   }
 
   #setSelection(serie: string, disparo: string): void {
+    this.#persistCurrentVideoDraft();
     this.selectorModel.update((value) => ({ ...value, serie, disparo }));
+    this.#activeShotSelection.set({ serie, disparo });
     this.#store.updateVideoDataIntroduction({ serie, disparo });
     void this.#loadSelectedShotData();
   }
@@ -768,6 +809,13 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
     const { serie, disparo } = this.selectorModel();
     if (!fireTrialId || !serie || !disparo) return;
 
+    const { tipoVideo, equipment } = this.#activeVideoSelection();
+    const cached = this.#findVideoDraft(tipoVideo, equipment);
+    if (cached) {
+      this.#applySelectedVideoConfiguration(tipoVideo, equipment, cached.draft);
+      return;
+    }
+
     const selectionKey = this.#selectionKey();
     const ticket = this.#selectionGuard.begin();
 
@@ -775,34 +823,167 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
       const response = await this.#shotVideoService.fetchShotVideoData(fireTrialId, serie, disparo);
       if (!ticket.isFresh(selectionKey)) return;
       this.#remoteVideoData.set(response);
+      this.#cacheRemoteVideoDrafts(response);
       const tipoVideo = resolveVideoType(response, this.selectorModel().tipoVideo);
+      const videoData = tipoVideo === 'AV' ? response.highSpeedVideoData : response.conventionalVideoData;
+      const equipment = videoData
+        ? buildVideoEquipmentCombinedValue(videoData.cameraId, videoData.recorderId, videoData.channel)
+        : this.#activeVideoSelection().equipment;
       this.selectorModel.update((value) => ({ ...value, tipoVideo }));
-      this.#applyRemoteBlock(tipoVideo, response);
+      this.#activeVideoSelection.set({ tipoVideo, equipment });
+      this.#applySelectedVideoConfiguration(tipoVideo, equipment, this.#findVideoDraft(tipoVideo, equipment)?.draft);
     } catch {
       if (!ticket.isFresh(selectionKey)) return;
       this.#remoteVideoData.set(null);
-      this.#applyRemoteBlock(this.selectorModel().tipoVideo, null);
+      this.#applySelectedVideoConfiguration(
+        this.#activeVideoSelection().tipoVideo,
+        this.#activeVideoSelection().equipment,
+      );
     }
   }
 
-  #applyRemoteBlock(tipoVideo: 'AV' | 'C' | null, response: ShotVideoDataResponse | null): void {
-    const formValues = mapVideoResponseToForm(response, tipoVideo);
-    const combined = buildVideoEquipmentCombinedValue(formValues.camera, formValues.grabador, formValues.canal);
-    const matchingOpt = this.equipmentOptions().find(
-      (opt) =>
-        opt.value === combined ||
-        this.#matchesOption(opt.value, formValues.camera, formValues.grabador, formValues.canal),
-    );
-    const equipment = matchingOpt ? matchingOpt.value : combined;
+  #equipmentDraftKey(serie: string, disparo: string, tipoVideo: 'AV' | 'C', equipment: string): string {
+    return JSON.stringify([serie, disparo, tipoVideo, equipment]);
+  }
 
-    this.selectorModel.update((value) => ({
-      ...value,
-      ...formValues,
+  #findVideoDraft(tipoVideo: 'AV' | 'C' | null, equipment: string | null) {
+    const { serie, disparo } = this.#activeShotSelection();
+    if (!serie || !disparo || !tipoVideo || !equipment) return null;
+    return this.#store.videoEquipmentDrafts()[this.#equipmentDraftKey(serie, disparo, tipoVideo, equipment)] ?? null;
+  }
+
+  #currentDraft(): VideoEquipmentDraft {
+    const { tipoVideo, equipment } = this.#activeVideoSelection();
+    const values = this.selectorModel();
+    return {
+      tipoVideo: tipoVideo ?? 'AV',
+      equipment: equipment ?? '',
+      camera: values.camera,
+      grabador: values.grabador,
+      canal: values.canal,
+      magnitud: values.magnitud,
+      resultadoObservado: values.resultadoObservado,
+      observaciones: values.observaciones,
+      measurements: this.#findVideoDraft(tipoVideo, equipment)?.draft.measurements ?? [],
+    };
+  }
+
+  #emptyDraft(tipoVideo: 'AV' | 'C', equipment: string): VideoEquipmentDraft {
+    const { camera, grabador, canal } = splitVideoEquipmentCombinedValue(equipment);
+    return {
+      tipoVideo,
       equipment,
-    }));
-    this.#store.updateVideoDataIntroduction(this.selectorModel());
-    this.shotLock.lock();
-    this.#dirtyTracker.syncSnapshot();
+      camera,
+      grabador,
+      canal,
+      magnitud: null,
+      resultadoObservado: '',
+      observaciones: this.#remoteVideoData()?.observations ?? '',
+      measurements: [],
+    };
+  }
+
+  #draftFromResponse(response: ShotVideoDataResponse, tipoVideo: 'AV' | 'C', equipment: string): VideoEquipmentDraft {
+    const videoData = tipoVideo === 'AV' ? response.highSpeedVideoData : response.conventionalVideoData;
+    return {
+      tipoVideo,
+      equipment,
+      ...mapVideoResponseToForm(response, tipoVideo),
+      measurements: videoData?.measurements ?? [],
+    };
+  }
+
+  #cacheRemoteVideoDrafts(response: ShotVideoDataResponse): void {
+    const { serie, disparo } = this.#activeShotSelection();
+    if (!serie || !disparo) return;
+    const highSpeed = response.highSpeedVideoData;
+    if (highSpeed) {
+      const equipment = buildVideoEquipmentCombinedValue(highSpeed.cameraId, highSpeed.recorderId, highSpeed.channel);
+      if (equipment) {
+        this.#store.cacheVideoEquipmentDraft(
+          this.#equipmentDraftKey(serie, disparo, 'AV', equipment),
+          this.#draftFromResponse(response, 'AV', equipment),
+        );
+      }
+    }
+    const conventional = response.conventionalVideoData;
+    if (conventional) {
+      const equipment = buildVideoEquipmentCombinedValue(
+        conventional.cameraId,
+        conventional.recorderId,
+        conventional.channel,
+      );
+      if (equipment) {
+        this.#store.cacheVideoEquipmentDraft(
+          this.#equipmentDraftKey(serie, disparo, 'C', equipment),
+          this.#draftFromResponse(response, 'C', equipment),
+        );
+      }
+    }
+  }
+
+  #responseForEquipment(tipoVideo: 'AV' | 'C' | null, equipment: string | null): ShotVideoDataResponse {
+    const response = this.#remoteVideoData() ?? {};
+    const entry = this.#findVideoDraft(tipoVideo, equipment);
+    const draftResponse = entry ? mapVideoFormToRequest(entry.draft, null) : null;
+    if (tipoVideo === 'AV') {
+      const data = draftResponse?.highSpeedVideoData;
+      return {
+        ...response,
+        highSpeedVideoData: data ? { ...data, measurements: entry?.draft.measurements ?? data.measurements } : null,
+      };
+    }
+    const data = draftResponse?.conventionalVideoData;
+    return {
+      ...response,
+      conventionalVideoData: data ? { ...data, measurements: entry?.draft.measurements ?? data.measurements } : null,
+    };
+  }
+
+  #applySelectedVideoConfiguration(
+    tipoVideo: 'AV' | 'C' | null,
+    requestedEquipment: string | null,
+    cachedDraft?: VideoEquipmentDraft,
+  ): void {
+    if (!tipoVideo) return;
+    const draft =
+      cachedDraft ??
+      (requestedEquipment ? this.#findVideoDraft(tipoVideo, requestedEquipment)?.draft : undefined) ??
+      (requestedEquipment ? this.#emptyDraft(tipoVideo, requestedEquipment) : null);
+    if (!draft) return;
+    const matchingOption = this.equipmentOptions().find(
+      (option) =>
+        option.value === draft.equipment ||
+        this.#matchesOption(option.value, draft.camera, draft.grabador, draft.canal),
+    );
+    const equipment = requestedEquipment ?? matchingOption?.value ?? draft.equipment;
+    const sharedObservations =
+      this.#store.videoDataIntroduction().observaciones ?? this.#remoteVideoData()?.observations ?? draft.observaciones;
+    const selectedDraft = {
+      ...(equipment === draft.equipment ? draft : this.#emptyDraft(tipoVideo, equipment)),
+      observaciones: sharedObservations,
+    };
+    this.#activeVideoSelection.set({ tipoVideo, equipment });
+    this.selectorModel.update((value) => ({ ...value, tipoVideo, ...selectedDraft, equipment }));
+    this.#store.updateVideoDataIntroduction({
+      tipoVideo,
+      camera: selectedDraft.camera,
+      grabador: selectedDraft.grabador,
+      canal: selectedDraft.canal,
+      magnitud: selectedDraft.magnitud,
+      resultadoObservado: selectedDraft.resultadoObservado,
+      observaciones: selectedDraft.observaciones,
+    });
+  }
+
+  #persistCurrentVideoDraft(): void {
+    const { serie, disparo } = this.#activeShotSelection();
+    const { tipoVideo, equipment } = this.#activeVideoSelection();
+    if (!serie || !disparo || !tipoVideo || !equipment) return;
+    this.#store.updateVideoEquipmentDraft(
+      this.#equipmentDraftKey(serie, disparo, tipoVideo, equipment),
+      this.#currentDraft(),
+    );
   }
 
   #matchesOption(optValue: string, camera: string | null, grabador: string | null, canal: string | null): boolean {
@@ -813,10 +994,5 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
       !grabador || parts.grabador === grabador || matchesEquipmentId(new Set([parts.grabador ?? '']), grabador);
     const canalMatches = !canal || Number(parts.canal) === Number(canal);
     return cameraMatches && grabadorMatches && canalMatches;
-  }
-
-  #editableValues(): Omit<VideoDataIntroductionForm, 'serie' | 'disparo' | 'tipoVideo'> {
-    const { equipment, camera, grabador, canal, magnitud, resultadoObservado, observaciones } = this.selectorModel();
-    return { equipment, camera, grabador, canal, magnitud, resultadoObservado, observaciones };
   }
 }

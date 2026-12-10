@@ -47,6 +47,22 @@ export function resolveBalanceKey(balanceId: number | string | null | undefined)
   return str;
 }
 
+export function toDateTimeLocalInput(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+
+  const pad = (part: number): string => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+export function toUtcIsoDateTime(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 /**
  * Resolves a frontend balance key to the Calibry numeric balanceId for the PUT.
  */
@@ -204,6 +220,8 @@ export function mapMunitionStateToRequest(params: {
   weightDataByBalance: Record<string, MunitionIntroWeightState>;
   acondicionamiento: Partial<MunitionIntroAcondicionamientoState>;
   existingComponents?: (ShotMunitionComponentRequest | ShotMunitionComponentResponse)[];
+  /** Preserve remote weighing and conditioning data when only identification may be edited. */
+  identificationOnly?: boolean;
 }): ShotMunitionRequest {
   const { componentId, identificacion, weightDataByBalance, acondicionamiento, existingComponents = [] } = params;
 
@@ -222,7 +240,7 @@ export function mapMunitionStateToRequest(params: {
     weightAddedUnit: 'G' as WeightUnitEnum,
     weightRemoved: entry.weightRemoved ?? null,
     weightRemovedUnit: 'G' as WeightUnitEnum,
-    weighingDateTime: entry.weighingDateTime ?? null,
+    weighingDateTime: toUtcIsoDateTime(entry.weighingDateTime),
     observations: entry.observations ?? null,
   }));
 
@@ -248,39 +266,43 @@ export function mapMunitionStateToRequest(params: {
     },
   };
 
-  const otherComponents: ShotMunitionComponentRequest[] = existingComponents
-    .filter((c) => c.componentId !== componentId)
-    .map((c) => ({
-      componentId: c.componentId,
-      identificationData: c.identificationData
-        ? {
-            ...c.identificationData,
-            denominationId: normalizeDenominationId(c.identificationData.denominationId),
-          }
-        : null,
-      weightData:
-        c.weightData?.map((w) => ({
-          balanceId: w.balanceId,
-          weight: w.weight,
-          weightUnit: w.weightUnit,
-          weightAdded: w.weightAdded,
-          weightAddedUnit: w.weightAddedUnit,
-          weightRemoved: w.weightRemoved,
-          weightRemovedUnit: w.weightRemovedUnit,
-          weighingDateTime: w.weighingDateTime,
-          observations: w.observations,
-        })) ?? null,
-      conditioningData: c.conditioningData
-        ? {
-            climaticChamberId: c.conditioningData.climaticChamberId,
-            chamberEntryDateTime: c.conditioningData.chamberEntryDateTime,
-            chamberExitDateTime: c.conditioningData.chamberExitDateTime,
-            observations: c.conditioningData.observations,
-          }
-        : null,
-    }));
+  const preservedComponents: ShotMunitionComponentRequest[] = existingComponents.map((c) => ({
+    componentId: c.componentId,
+    identificationData: c.identificationData
+      ? {
+          ...c.identificationData,
+          denominationId: normalizeDenominationId(c.identificationData.denominationId),
+        }
+      : null,
+    weightData:
+      c.weightData?.map((w) => ({
+        balanceId: w.balanceId,
+        weight: w.weight,
+        weightUnit: w.weightUnit,
+        weightAdded: w.weightAdded,
+        weightAddedUnit: w.weightAddedUnit,
+        weightRemoved: w.weightRemoved,
+        weightRemovedUnit: w.weightRemovedUnit,
+        weighingDateTime: toUtcIsoDateTime(w.weighingDateTime),
+        observations: w.observations,
+      })) ?? null,
+    conditioningData: c.conditioningData
+      ? {
+          climaticChamberId: c.conditioningData.climaticChamberId,
+          chamberEntryDateTime: c.conditioningData.chamberEntryDateTime,
+          chamberExitDateTime: c.conditioningData.chamberExitDateTime,
+          observations: c.conditioningData.observations,
+        }
+      : null,
+  }));
+
+  if (params.identificationOnly) {
+    const existing = preservedComponents.find((component) => component.componentId === componentId);
+    currentComponent.weightData = existing?.weightData ?? null;
+    currentComponent.conditioningData = existing?.conditioningData ?? null;
+  }
 
   return {
-    components: [currentComponent, ...otherComponents],
+    components: [currentComponent, ...preservedComponents.filter((component) => component.componentId !== componentId)],
   };
 }

@@ -1,14 +1,5 @@
 import type { Signal } from '@angular/core';
-import {
-  Component,
-  ViewEncapsulation,
-  computed,
-  effect,
-  inject,
-  input,
-  signal,
-  untracked,
-} from '@angular/core';
+import { Component, ViewEncapsulation, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -17,13 +8,15 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { injectTrialShots } from '@intaqalab/data-access-planning';
 import { InputSelect, IntaIconComponent, SoundLevelMeterInput, type SoundLevelMeterValue } from '@intaqalab/ui';
+import { deepEqual } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
 
+import type { AcousticLevelIntroductionState } from '../../../+state/execution-state.models';
 import { ExecutionStore } from '../../../+state/execution.store';
 import { ShotAcousticLevelService } from '../../../data-access';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import type { WidgetFormState } from '../../models/execution-grid.models';
-import type { ShotAcousticLevelResponse } from '../../models/shot-acoustic-level.models';
+import type { ShotAcousticLevel, ShotAcousticLevelResponse } from '../../models/shot-acoustic-level.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { createSelectionGuard, shotSelectionKey } from '../utils/selection-guard';
@@ -130,6 +123,7 @@ interface DataFormModel {
           <mat-select
             [placeholder]="'TRIAL_EXECUTION.WIDGETS.ACOUSTIC_LEVEL_INTRODUCTION.EQUIPO_PLACEHOLDER' | translate"
             [formField]="dataForm.equipo"
+            (selectionChange)="onEquipmentSelected($event.value)"
           >
             @for (opt of equipoOptions(); track opt.value) {
               <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
@@ -145,7 +139,7 @@ interface DataFormModel {
           [opciones]="mOptions"
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.ACOUSTIC_LEVEL_INTRODUCTION.DISTANCIA_BOCA_PLACEHOLDER' | translate"
           [value]="distanciaBocaField()"
-          (valueChange)="distanciaBocaField.set($event)"
+          (valueChange)="onDistanceChange($event)"
         />
 
         <!-- Nivel acústico -->
@@ -155,7 +149,7 @@ interface DataFormModel {
           [opciones]="dbOptions"
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.ACOUSTIC_LEVEL_INTRODUCTION.NIVEL_ACUSTICO_PLACEHOLDER' | translate"
           [value]="nivelAcusticoField()"
-          (valueChange)="nivelAcusticoField.set($event)"
+          (valueChange)="onAcousticLevelChange($event)"
         />
 
         <!-- Observaciones (spans 2 rows) -->
@@ -184,7 +178,7 @@ interface DataFormModel {
           [unitOptions]="mOptions"
           [disabled]="readOnly()"
           [value]="sonometroPositionField()"
-          (valueChange)="sonometroPositionField.set($event)"
+          (valueChange)="onPositionChange($event)"
         />
       </div>
     </div>
@@ -204,6 +198,11 @@ export class AcousticLevelIntroduction extends BaseFormWidgetComponent {
   );
   readonly #selectionGuard = createSelectionGuard(() => this.#selectionKey());
   readonly #lastLoadedActiveSelection = signal<string | null>(null);
+  readonly #activeEquipment = signal<string | null>(this.#store.acousticLevelIntroduction().equipo);
+  readonly #activeShotSelection = signal({
+    serie: this.#store.acousticLevelIntroduction().serie,
+    disparo: this.#store.acousticLevelIntroduction().disparo,
+  });
   readonly #acousticEquipments = injectAcousticLevelEquipments({
     seriesFilter: () => this.selectorFormModel().serie,
     shotFilter: () => this.selectorFormModel().disparo,
@@ -276,23 +275,17 @@ export class AcousticLevelIntroduction extends BaseFormWidgetComponent {
   });
   protected readonly observacionesField = signal<string | null>(this.#store.acousticLevelIntroduction().observaciones);
 
-  // ── Snapshot for dirty tracking ────────────────────────────────────────────
-  readonly #savedSnapshot = signal({
-    distanciaBoca: this.distanciaBocaField(),
-    nivelAcustico: this.nivelAcusticoField(),
-    sonometroPosition: this.sonometroPositionField(),
-    observaciones: this.observacionesField(),
+  readonly #currentEquipmentKey = computed(() => {
+    const { serie, disparo } = this.#activeShotSelection();
+    const equipo = this.#activeEquipment();
+    return serie && disparo && equipo ? this.#equipmentDraftKey(serie, disparo, equipo) : null;
   });
 
   protected readonly isDirty = computed(() => {
-    if (this.selectorForm().dirty() || this.dataForm().dirty()) return true;
-    const snap = this.#savedSnapshot();
-    return (
-      JSON.stringify(this.distanciaBocaField()) !== JSON.stringify(snap.distanciaBoca) ||
-      JSON.stringify(this.nivelAcusticoField()) !== JSON.stringify(snap.nivelAcustico) ||
-      JSON.stringify(this.sonometroPositionField()) !== JSON.stringify(snap.sonometroPosition) ||
-      this.observacionesField() !== snap.observaciones
-    );
+    const key = this.#currentEquipmentKey();
+    if (!key) return false;
+    const entry = this.#store.acousticLevelEquipmentDrafts()[key];
+    return !deepEqual(this.#currentConfiguration(), this.#normalizeConfiguration(entry?.baseline, null));
   });
 
   // ── FormWidget implementation ──────────────────────────────────────────────
@@ -339,27 +332,54 @@ export class AcousticLevelIntroduction extends BaseFormWidgetComponent {
   }
 
   onSerieSelected(serie: string | null): void {
+    this.#persistCurrentConfiguration();
     this.selectorFormModel.update((m) => ({ ...m, serie }));
     this.#setSelection(serie, this.disparoOptions()?.[0]?.value ?? null);
   }
 
   onDisparoSelected(disparo: string | null): void {
+    this.#persistCurrentConfiguration();
     this.selectorFormModel.update((m) => ({ ...m, disparo }));
+    this.#activeShotSelection.set({ serie: this.selectorFormModel().serie, disparo });
     this.#store.updateAcousticLevelIntroduction({ disparo });
     void this.#loadSelectedShotData();
+  }
+
+  onEquipmentSelected(equipo: string | null): void {
+    this.#persistCurrentConfiguration();
+    this.#activeEquipment.set(equipo);
+    this.#applySelectedConfiguration(equipo, this.#findEquipmentDraft(equipo)?.draft);
+  }
+
+  onDistanceChange(value: InputFieldValue): void {
+    this.distanciaBocaField.set(value);
+    this.#persistCurrentConfiguration();
+  }
+
+  onAcousticLevelChange(value: InputFieldValue): void {
+    this.nivelAcusticoField.set(value);
+    this.#persistCurrentConfiguration();
+  }
+
+  onPositionChange(value: SoundLevelMeterValue | null): void {
+    this.sonometroPositionField.set(value);
+    this.#persistCurrentConfiguration();
   }
 
   onObservacionesInput(event: Event): void {
     const target = event.target as HTMLTextAreaElement | null;
     this.observacionesField.set(target?.value || null);
+    this.#persistCurrentConfiguration();
   }
 
   #setSelection(serie: string | null, disparo: string | null): void {
+    this.#persistCurrentConfiguration();
     this.selectorFormModel.update((m) => ({
       ...m,
       serie,
       disparo,
     }));
+    this.#activeShotSelection.set({ serie, disparo });
     this.#store.updateAcousticLevelIntroduction({ serie, disparo });
     void this.#loadSelectedShotData();
   }
@@ -374,6 +394,12 @@ export class AcousticLevelIntroduction extends BaseFormWidgetComponent {
       return;
     }
 
+    const cached = this.#findEquipmentDraft(this.#activeEquipment());
+    if (cached) {
+      this.#applySelectedConfiguration(this.#activeEquipment(), cached.draft);
+      return;
+    }
+
     try {
       const response = await this.#acousticLevelService.fetchShotAcousticLevel(fireTrialId, serie, disparo);
       if (!ticket.isFresh(selectionKey)) {
@@ -384,43 +410,32 @@ export class AcousticLevelIntroduction extends BaseFormWidgetComponent {
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
+      this.#applySelectedConfiguration(this.#activeEquipment(), undefined);
     }
   }
 
   #applyRemoteShotData(response: ShotAcousticLevelResponse): void {
     const data = response?.acousticLevelData;
-    if (!data) return;
+    const equipo = data?.soundLevelMeterId ?? this.#activeEquipment();
+    const remote: Partial<AcousticLevelIntroductionState> = data
+      ? {
+          equipo,
+          xSonometro: data.soundLevelMeterX ?? null,
+          ySonometro: data.soundLevelMeterY ?? null,
+          zSonometro: data.soundLevelMeterZ ?? null,
+          distanciaSonometroBoca: data.soundLevelMeterMuzzleDistance ?? null,
+          nivelAcustico: data.acousticLevel ?? null,
+          observaciones: data.observations ?? null,
+        }
+      : {};
 
-    this.#store.updateAcousticLevelIntroduction({
-      equipo: data.soundLevelMeterId ?? null,
-      xSonometro: data.soundLevelMeterX ?? null,
-      ySonometro: data.soundLevelMeterY ?? null,
-      zSonometro: data.soundLevelMeterZ ?? null,
-      distanciaSonometroBoca: data.soundLevelMeterMuzzleDistance ?? null,
-      nivelAcustico: data.acousticLevel ?? null,
-      observaciones: data.observations ?? null,
-    });
-
-    if (data.soundLevelMeterId !== undefined) {
-      this.dataFormModel.set({ equipo: data.soundLevelMeterId ?? null });
+    const { serie, disparo } = this.#activeShotSelection();
+    if (equipo && serie && disparo && data) {
+      this.#store.cacheAcousticLevelEquipmentDraft(this.#equipmentDraftKey(serie, disparo, equipo), remote);
     }
-    if (data.soundLevelMeterMuzzleDistance !== undefined) {
-      this.distanciaBocaField.set(this.#numToField(data.soundLevelMeterMuzzleDistance, 'm'));
-    }
-    if (data.acousticLevel !== undefined) {
-      this.nivelAcusticoField.set(this.#numToField(data.acousticLevel, 'db'));
-    }
-    this.sonometroPositionField.set({
-      x: data.soundLevelMeterX ?? null,
-      y: data.soundLevelMeterY ?? null,
-      z: data.soundLevelMeterZ ?? null,
-      unit: 'm',
-    });
-    if (data.observations !== undefined) {
-      this.observacionesField.set(data.observations ?? null);
-    }
-
-    this.#syncSnapshot();
+    const cached = this.#findEquipmentDraft(equipo);
+    this.#activeEquipment.set(equipo);
+    this.#applySelectedConfiguration(equipo, cached?.draft ?? remote);
   }
 
   setCurrentShot(): void {
@@ -432,18 +447,12 @@ export class AcousticLevelIntroduction extends BaseFormWidgetComponent {
 
   resetForm(): void {
     const stored = this.#store.acousticLevelIntroduction();
+    this.#persistCurrentConfiguration();
     this.selectorFormModel.set({ serie: stored.serie, disparo: stored.disparo });
-    this.dataFormModel.set({ equipo: stored.equipo });
-    this.distanciaBocaField.set(this.#numToField(stored.distanciaSonometroBoca, 'm'));
-    this.nivelAcusticoField.set(this.#numToField(stored.nivelAcustico, 'db'));
-    this.sonometroPositionField.set({
-      x: stored.xSonometro,
-      y: stored.ySonometro,
-      z: stored.zSonometro,
-      unit: 'm',
-    });
-    this.observacionesField.set(stored.observaciones);
-    this.#syncSnapshot();
+    this.#activeShotSelection.set({ serie: stored.serie, disparo: stored.disparo });
+    this.#activeEquipment.set(stored.equipo);
+    const baseline = this.#findEquipmentDraft(stored.equipo)?.baseline;
+    this.#applySelectedConfiguration(stored.equipo, baseline ?? undefined);
     this.shotLock.lock();
   }
 
@@ -452,26 +461,15 @@ export class AcousticLevelIntroduction extends BaseFormWidgetComponent {
       return;
     }
     const { serie, disparo } = this.selectorFormModel();
-    const { equipo } = this.dataFormModel();
+    const equipo = this.#activeEquipment();
     const position = this.sonometroPositionField();
-    const updates = {
-      serie,
-      disparo,
-      equipo,
-      distanciaSonometroBoca: this.#parseNum(this.distanciaBocaField()),
-      distanciaSonometroBocaUnit: this.distanciaBocaField()?.unit ?? 'm',
-      nivelAcustico: this.#parseNum(this.nivelAcusticoField()),
-      nivelAcusticoUnit: this.nivelAcusticoField()?.unit ?? 'db',
-      xSonometro: position?.x ?? null,
-      ySonometro: position?.y ?? null,
-      zSonometro: position?.z ?? null,
-      observaciones: this.observacionesField(),
-    };
+    const updates = this.#currentConfiguration();
+    this.#persistCurrentConfiguration();
     this.#store.updateAcousticLevelIntroduction(updates);
 
     const fireTrialId = this.#store.fireTrialId();
     if (fireTrialId && serie && disparo) {
-      await this.#acousticLevelService.updateShotAcousticLevel(fireTrialId, serie, disparo, {
+      const response = await this.#acousticLevelService.updateShotAcousticLevel(fireTrialId, serie, disparo, {
         soundLevelMeterId: equipo,
         soundLevelMeterX: position?.x ?? null,
         soundLevelMeterY: position?.y ?? null,
@@ -480,9 +478,12 @@ export class AcousticLevelIntroduction extends BaseFormWidgetComponent {
         acousticLevel: this.#parseNum(this.nivelAcusticoField()),
         observations: this.observacionesField(),
       });
+      const saved = response.acousticLevelData ? this.#mapRemoteAcousticData(response.acousticLevelData) : updates;
+      const key = equipo ? this.#equipmentDraftKey(serie, disparo, equipo) : null;
+      if (key) this.#store.saveAcousticLevelEquipmentDraft(key, saved);
+      this.#applySelectedConfiguration(equipo, saved);
     }
 
-    this.#syncSnapshot();
     this.shotLock.lock();
   }
 
@@ -504,12 +505,86 @@ export class AcousticLevelIntroduction extends BaseFormWidgetComponent {
     return isNaN(n) ? null : n;
   }
 
-  #syncSnapshot(): void {
-    this.#savedSnapshot.set({
-      distanciaBoca: this.distanciaBocaField(),
-      nivelAcustico: this.nivelAcusticoField(),
-      sonometroPosition: this.sonometroPositionField(),
+  #equipmentDraftKey(serie: string | null, disparo: string | null, equipo: string | null): string {
+    return JSON.stringify([serie, disparo, equipo]);
+  }
+
+  #findEquipmentDraft(equipo: string | null) {
+    const { serie, disparo } = this.#activeShotSelection();
+    if (!serie || !disparo || !equipo) return null;
+    return this.#store.acousticLevelEquipmentDrafts()[this.#equipmentDraftKey(serie, disparo, equipo)] ?? null;
+  }
+
+  #currentConfiguration(): Partial<AcousticLevelIntroductionState> {
+    const position = this.sonometroPositionField();
+    return {
+      equipo: this.#activeEquipment(),
+      xSonometro: position?.x ?? null,
+      ySonometro: position?.y ?? null,
+      zSonometro: position?.z ?? null,
+      distanciaSonometroBoca: this.#parseNum(this.distanciaBocaField()),
+      distanciaSonometroBocaUnit: this.distanciaBocaField()?.unit ?? 'm',
+      nivelAcustico: this.#parseNum(this.nivelAcusticoField()),
+      nivelAcusticoUnit: this.nivelAcusticoField()?.unit ?? 'db',
       observaciones: this.observacionesField(),
+    };
+  }
+
+  #normalizeConfiguration(
+    configuration: Partial<AcousticLevelIntroductionState> | null | undefined,
+    equipo: string | null,
+  ) {
+    return {
+      equipo: configuration?.equipo ?? equipo,
+      xSonometro: configuration?.xSonometro ?? null,
+      ySonometro: configuration?.ySonometro ?? null,
+      zSonometro: configuration?.zSonometro ?? null,
+      distanciaSonometroBoca: configuration?.distanciaSonometroBoca ?? null,
+      distanciaSonometroBocaUnit: configuration?.distanciaSonometroBocaUnit ?? 'm',
+      nivelAcustico: configuration?.nivelAcustico ?? null,
+      nivelAcusticoUnit: configuration?.nivelAcusticoUnit ?? 'db',
+      observaciones: configuration?.observaciones ?? null,
+    };
+  }
+
+  #mapRemoteAcousticData(data: ShotAcousticLevel): Partial<AcousticLevelIntroductionState> {
+    return {
+      equipo: data.soundLevelMeterId ?? this.#activeEquipment(),
+      xSonometro: data.soundLevelMeterX ?? null,
+      ySonometro: data.soundLevelMeterY ?? null,
+      zSonometro: data.soundLevelMeterZ ?? null,
+      distanciaSonometroBoca: data.soundLevelMeterMuzzleDistance ?? null,
+      distanciaSonometroBocaUnit: 'm',
+      nivelAcustico: data.acousticLevel ?? null,
+      nivelAcusticoUnit: 'db',
+      observaciones: data.observations ?? null,
+    };
+  }
+
+  #applySelectedConfiguration(
+    equipo: string | null,
+    configuration: Partial<AcousticLevelIntroductionState> | undefined,
+  ): void {
+    const normalized = this.#normalizeConfiguration(configuration, equipo);
+    this.#activeEquipment.set(equipo);
+    this.dataFormModel.set({ equipo });
+    this.distanciaBocaField.set(
+      this.#numToField(normalized.distanciaSonometroBoca, normalized.distanciaSonometroBocaUnit),
+    );
+    this.nivelAcusticoField.set(this.#numToField(normalized.nivelAcustico, normalized.nivelAcusticoUnit));
+    this.sonometroPositionField.set({
+      x: normalized.xSonometro,
+      y: normalized.ySonometro,
+      z: normalized.zSonometro,
+      unit: 'm',
     });
+    this.observacionesField.set(normalized.observaciones);
+    this.#store.updateAcousticLevelIntroduction(normalized);
+  }
+
+  #persistCurrentConfiguration(): void {
+    const key = this.#currentEquipmentKey();
+    if (!key || !this.#activeEquipment()) return;
+    this.#store.updateAcousticLevelEquipmentDraft(key, this.#currentConfiguration());
   }
 }

@@ -5,11 +5,18 @@ import { ShotTopographyService } from '../../data-access';
 import type { ShotTopographyRequest } from '../../execution/models/shot-topography.models';
 import type { TopographyIntroductionState } from '../execution-state.models';
 
+interface TopographyEquipmentDraft {
+  draft: Partial<TopographyIntroductionState>;
+  baseline: Partial<TopographyIntroductionState> | null;
+}
+
 interface TopographyIntroductionSlice {
   topographyIntroduction: TopographyIntroductionState;
+  topographyEquipmentDrafts: Record<string, TopographyEquipmentDraft>;
 }
 
 const initialState: TopographyIntroductionSlice = {
+  topographyEquipmentDrafts: {},
   topographyIntroduction: {
     serie: null,
     disparo: null,
@@ -71,6 +78,40 @@ export function withTopographyIntroduction() {
       updateTopographyIntroduction(updates: Partial<TopographyIntroductionState>): void {
         patchState(store, (state) => ({
           topographyIntroduction: { ...state.topographyIntroduction, ...updates },
+        }));
+      },
+      cacheTopographyEquipmentDraft(key: string, remote: Partial<TopographyIntroductionState>): void {
+        patchState(store, (state) => {
+          const current = state.topographyEquipmentDrafts[key];
+          if (current?.baseline !== null && current?.baseline !== undefined) return {};
+          return {
+            topographyEquipmentDrafts: {
+              ...state.topographyEquipmentDrafts,
+              [key]: {
+                draft: current?.draft ?? structuredClone(remote),
+                baseline: structuredClone(remote),
+              },
+            },
+          };
+        });
+      },
+      updateTopographyEquipmentDraft(key: string, draft: Partial<TopographyIntroductionState>): void {
+        patchState(store, (state) => ({
+          topographyEquipmentDrafts: {
+            ...state.topographyEquipmentDrafts,
+            [key]: {
+              draft: structuredClone(draft),
+              baseline: state.topographyEquipmentDrafts[key]?.baseline ?? null,
+            },
+          },
+        }));
+      },
+      saveTopographyEquipmentDraft(key: string, saved: Partial<TopographyIntroductionState>): void {
+        patchState(store, (state) => ({
+          topographyEquipmentDrafts: {
+            ...state.topographyEquipmentDrafts,
+            [key]: { draft: structuredClone(saved), baseline: structuredClone(saved) },
+          },
         }));
       },
     })),

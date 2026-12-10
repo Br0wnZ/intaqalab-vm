@@ -8,7 +8,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatSelectHarness } from '@angular/material/select/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { AuthService, Role } from '@intaqalab/core';
-import { PlanningSeriesService } from '@intaqalab/data-access-planning';
+import { PlanningPicketsService, PlanningSeriesService } from '@intaqalab/data-access-planning';
 import { TimeUnitEnum, type TrialCreateModifyForm, TrialStatus } from '@intaqalab/models';
 import { type AppLocale, LOCALE_SIGNAL } from '@intaqalab/utils';
 import { patchState } from '@ngrx/signals';
@@ -78,6 +78,83 @@ describe('JltMao', () => {
       screen.getByRole('heading', { level: 3, name: 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.TITLE' }),
     ).toBeInTheDocument();
     expect(fixture.componentInstance.formState().dirty).toBe(false);
+  });
+
+  it('keeps OLT and picket mutually exclusive and disables angular difference when OLT is provided', async () => {
+    const { fixture } = await renderWidget();
+    const component = fixture.componentInstance;
+    TestBed.inject(AuthService).setRoles([Role.INTAQALAB_ADMIN]);
+    component['formModel'].set({ serie: 'series', disparo: 'shot', piqueta: null });
+
+    expect(component['oltReadOnly']()).toBe(false);
+    expect(component['piquetaDisabled']()).toBe(false);
+    expect(component['angularDifferenceReadOnly']()).toBe(false);
+
+    component.onOltChanged({ value: '40', unit: AngleUnitEnum.MILS });
+
+    expect(component['piquetaDisabled']()).toBe(true);
+    expect(component['angularDifferenceReadOnly']()).toBe(true);
+    component.onPiquetaSelected('123');
+    expect(component['formModel']().piqueta).toBeNull();
+
+    component.onOltChanged(null);
+    expect(component['piquetaDisabled']()).toBe(false);
+    expect(component['angularDifferenceReadOnly']()).toBe(false);
+    component.onPiquetaSelected('123');
+
+    expect(component['oltField']()).toBeNull();
+    expect(component['oltReadOnly']()).toBe(true);
+    expect(component['piquetaDisabled']()).toBe(false);
+    expect(component['angularDifferenceReadOnly']()).toBe(false);
+    component.onOltChanged({ value: '50', unit: AngleUnitEnum.MILS });
+    expect(component['oltField']()).toBeNull();
+  });
+
+  it('displays the picket serial number when the selector is enabled', async () => {
+    const { fixture } = await renderWidget();
+    const component = fixture.componentInstance;
+    TestBed.inject(AuthService).setRoles([Role.INTAQALAB_ADMIN]);
+    component['oltField'].set(null);
+    TestBed.inject(PlanningPicketsService).resource.set({
+      totalElements: 1,
+      items: [
+        {
+          id: 21804,
+          tag: 'IT-00013390',
+          serialNumber: 'B-4',
+          denominationId: null,
+          denominationName: null,
+          modelName: 'PIQUETA',
+          modelId: 10668,
+        },
+      ],
+    });
+
+    expect(component['piquetaDisabled']()).toBe(false);
+    expect(component['piquetaOptions']()).toEqual([{ value: '21804', label: 'B-4' }]);
+  });
+
+  it('shows OLT as placeholder only when empty OLT field is editable', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    TestBed.inject(AuthService).setRoles([Role.INTAQALAB_ADMIN]);
+    fixture.componentInstance['formModel'].set({ serie: 'series-1', disparo: 'shot-1', piqueta: null });
+    store.updateJltMao({ serie: 'series-1', disparo: 'shot-1' });
+    store.applyShotJltMaoResponse({
+      jltMaoData: { lineOfFireOrientation: null, lineOfFireOrientationReadOnly: false },
+    });
+    fixture.componentInstance.resetForm();
+    fixture.detectChanges();
+
+    expect(screen.getByPlaceholderText('OLT')).toBeInTheDocument();
+
+    store.applyShotJltMaoResponse({
+      jltMaoData: { lineOfFireOrientation: null, lineOfFireOrientationReadOnly: true },
+    });
+    fixture.componentInstance.resetForm();
+    fixture.detectChanges();
+
+    expect(screen.getByPlaceholderText('0,000')).toBeInTheDocument();
   });
 
   it('disables JLT MAO header inputs for FIRED shots', async () => {
@@ -236,6 +313,75 @@ describe('JltMao', () => {
     component.onOltChanged({ value: '40', unit: AngleUnitEnum.MILS });
     expect(component.formState().dirty).toBe(false);
     expect(fuse).not.toHaveBeenCalled();
+  });
+
+  it('refreshes only Calibry results when execution state updatedAt changes', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const component = fixture.componentInstance;
+    const shotService = TestBed.inject(ShotJltMaoService);
+    const fetch = vi.spyOn(shotService, 'fetchShotJltMao').mockResolvedValue({
+      jltMaoData: { theoreticalInitialVelocity: 1 },
+      calibryCalculation: { status: 'UP_TO_DATE' },
+      calibryResult: {
+        picketBearing: 400,
+        picketBearingUnit: AngleUnitEnum.MILS,
+        calculatedAngularDifference: 444,
+        calculatedAngularDifferenceUnit: AngleUnitEnum.MILS,
+        actualLineOfFireOrientation: 555,
+        actualLineOfFireOrientationUnit: AngleUnitEnum.MILS,
+      },
+    });
+    patchState(unprotected(store), { fireTrialId: 'trial-refresh' });
+    store.updateJltMao({ serie: 'series-1', disparo: 'shot-1' });
+    component['formModel'].set({ serie: 'series-1', disparo: 'shot-1', piqueta: null });
+    store.applyShotJltMaoResponse({
+      jltMaoData: {
+        theoreticalInitialVelocity: 100,
+        lineOfFireOrientation: null,
+        lineOfFireOrientationReadOnly: true,
+      },
+      calibryCalculation: { status: 'PENDING' },
+      calibryResult: {
+        picketBearing: 200,
+        picketBearingUnit: AngleUnitEnum.MILS,
+        calculatedAngularDifference: 222,
+        calculatedAngularDifferenceUnit: AngleUnitEnum.MILS,
+        actualLineOfFireOrientation: 333,
+        actualLineOfFireOrientationUnit: AngleUnitEnum.MILS,
+      },
+    });
+    component.resetForm();
+    component['velocidadInicialField'].set({ value: '999', unit: 'm/s' });
+
+    const executionState = TestBed.inject(ExecutionStateService).executionStateResource;
+    executionState.set({
+      status: 'ACTIVE',
+      activeSeriesId: null,
+      activeShotId: null,
+      updatedAt: '2026-12-03T10:00:00Z',
+    });
+    fixture.detectChanges();
+
+    executionState.set({
+      status: 'ACTIVE',
+      activeSeriesId: null,
+      activeShotId: null,
+      updatedAt: '2026-12-03T10:01:00Z',
+    });
+    fixture.detectChanges();
+
+    await vi.waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith('trial-refresh', 'series-1', 'shot-1');
+      expect(store.jltMao().remote?.calibryResult?.calculatedAngularDifference).toBe(444);
+    });
+
+    expect(store.jltMao().remote?.jltMaoData?.theoreticalInitialVelocity).toBe(100);
+    expect(component['velocidadInicialField']()).toEqual({ value: '999', unit: 'm/s' });
+    expect(component['angularDifferenceDisplayField']()?.value).toBe('444');
+    expect(component['oltDisplayField']()?.value).toBe('555');
+    expect(component['calibryStatusLabel']()).toBe('TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.CALIBRY_STATUS_UP_TO_DATE');
+    expect(component.formState().dirty).toBe(true);
   });
 
   it('keeps returned manual values editable and resets missing data between shots', async () => {

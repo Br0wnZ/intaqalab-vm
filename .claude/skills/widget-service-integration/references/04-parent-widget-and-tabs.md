@@ -13,6 +13,8 @@ Guía de arquitectura e implementación para widgets de ejecución (`BaseFormWid
 5. **`[class.hidden]` en tabs:** Usar `[class.hidden]` en lugar de `@if` o `@switch` para preservar el estado interno del DOM de cada tab.
 6. **`saveForm()` ejecuta `tab.save()`:** Tras un PUT exitoso, sincroniza el snapshot de dirty tracking en cada tab (`syncSnapshot()`).
 7. **Widgets autónomos (`autonomousWidgetType`):** Si un widget gestiona su propio ciclo de polling (como `SeguimientoWidget`), definir `protected override readonly autonomousWidgetType = WidgetId.<ID>;`.
+8. **Refresco por `GET /state.updatedAt`:** Si un widget necesita reaccionar a cambios de estado, observa `store.executionState()` en un `effect()`, usa primera emisión como baseline, y refresca solo cambios posteriores del mismo trial. Carga shot actual con servicio GET existente y protege resultado por trial/selección/request vigente. En refresh parcial fusiona solo el slice remoto afectado; no ejecutes `resetForm()` ni reapliques toda la respuesta sobre señales editables.
+9. **Dirty por valor e intención:** `createDirtyTracker()` detecta diferencias contra snapshot; `createDirtyFlag()` representa intención explícita de guardar que no puede inferirse de valores. Combínalos cuando ambos casos existan y limpia flag solo al completar guardado o reset correctamente.
 
 ---
 
@@ -289,6 +291,26 @@ export class <Widget> extends BaseFormWidgetComponent {
   }
 }
 ```
+
+### Refresco parcial y dirty flag explícito
+
+- Cambios de `updatedAt` con mismo shot no equivalen automáticamente a hidratación completa. Reconsulta mediante servicio específico, confirma que selección/trial siguen vigentes y actualiza solo campos que esta respuesta controla.
+- En JLT MAO, el refresco por `updatedAt` actualiza `remote.calibryResult` y `remote.calibryCalculation` (incluye estado/error de Calibry), pero conserva `jltMaoData`, señales locales y snapshot dirty.
+- Para campos cargados inicialmente que requieren un PUT aunque no difieran del snapshot, importa `createDirtyFlag` de `@intaqalab/utils`:
+
+```typescript
+readonly #dirtyTracker = createDirtyTracker(() => this.#editableFields());
+readonly #initialSaveFlag = createDirtyFlag(true);
+readonly isDirty = computed(() => this.#dirtyTracker.isDirty() || this.#initialSaveFlag.isDirty());
+
+async save(): Promise<void> {
+  await this.#service.update(this.#request());
+  this.#dirtyTracker.syncSnapshot();
+  this.#initialSaveFlag.markClean();
+}
+```
+
+- Si save falla, no limpies bandera ni snapshot. Llama `markDirty()` solo cuando una transición explícita de negocio requiera persistencia; no marques dirty al recibir cada refresh del servidor.
 
 ---
 

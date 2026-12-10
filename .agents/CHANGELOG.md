@@ -429,3 +429,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/) y [Semantic Ver
 ## [mock-server-expert - 1.1.1] - 2026-11-20
 
 - Document planning revision mocks (ADR-029)
+
+## [execution-domain-expert - 1.5.1] - 2026-12-03
+
+- Document updatedAt refresh and createDirtyFlag patterns
+
+## [widget-service-integration - 1.5.2] - 2026-12-03
+
+- Document updatedAt refresh, targeted merging and createDirtyFlag
+
+## [angular-testing-expert - 1.1.5] - 2026-12-03
+
+- Test updatedAt refresh and createDirtyFlag behavior

@@ -612,8 +612,8 @@ export class MassiveConfigurationDialog {
           updatedShot.targetMaterialId = '';
           updatedShot.targetDimensionsId = '';
           updatedShot.targetThicknessId = '';
-          updatedShot.distance = 0;
-          updatedShot.targetInclination = 0;
+          updatedShot.distance = null;
+          updatedShot.targetInclination = null;
         }
         shotsById.set(shot.shotId, updatedShot);
       }

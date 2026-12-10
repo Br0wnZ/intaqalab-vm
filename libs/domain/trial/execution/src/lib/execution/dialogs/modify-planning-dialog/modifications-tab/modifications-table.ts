@@ -371,6 +371,9 @@ export class ModificationsTable {
 
   protected getParameter(row: PlanningModificationRow): string {
     const field = 'field' in row && row.field ? row.field : 'parameter' in row ? row.parameter : '';
+    if (!field && 'resourceType' in row && row.resourceType === 'SERIES_MEASURE') {
+      return 'TRIAL_EXECUTION.PLANNING_MODIFICATION.FIELDS.MEASURE';
+    }
     if (field.startsWith('ratingCriteria.')) {
       const limit = RATING_LIMIT_LABELS[field.split('.')[2]];
       if (limit) return `TRIAL_EXECUTION.PLANNING_MODIFICATION.FIELDS.${limit}`;
@@ -397,6 +400,7 @@ export class ModificationsTable {
         MUNITION: 'MUNITIONS',
         MUNITION_COMPONENT: 'MUNITIONS',
         ARMAMENT: 'ARMAMENT',
+        SERIES_MEASURE: 'MEASURES',
       };
       return `TRIAL_EXECUTION.PLANNING_MODIFICATION.SECTIONS.${sectionByResource[row.resourceType] ?? 'GENERAL_DATA'}`;
     }
@@ -432,6 +436,9 @@ export class ModificationsTable {
   protected isRequestChecked(row: PlanningModificationRow): boolean {
     if ('requestClient' in row && typeof row.requestClient === 'boolean') {
       return row.requestClient;
+    }
+    if ('requestedByClient' in row && typeof row.requestedByClient === 'boolean') {
+      return row.requestedByClient;
     }
     return 'classification' in row && row.classification === 'solicita';
   }
@@ -504,6 +511,8 @@ export class ModificationsTable {
       }
     }
     if ('operation' in row && row.operation) {
+      if (row.operation === 'ADD') return 'TRIAL_EXECUTION.PLANNING_MODIFICATION.ACTION_TYPES.ALTA';
+      if (row.operation === 'DELETE') return 'TRIAL_EXECUTION.PLANNING_MODIFICATION.ACTION_TYPES.BAJA';
       const previousValue = 'oldValue' in row ? row.oldValue : 'previousValue' in row ? row.previousValue : undefined;
       if (previousValue === null) {
         return 'TRIAL_EXECUTION.PLANNING_MODIFICATION.ACTION_TYPES.ALTA';

@@ -1,11 +1,7 @@
 import { CadenceUnitEnum, SpeedUnitEnum } from '@intaqalab/models';
 
 import type { VelocityIntroductionState } from '../../../+state/execution-state.models';
-import type {
-  ShotVelocitiesRequest,
-  ShotVelocitiesResponse,
-  ShotVelocityItem,
-} from '../../../services/execution.service';
+import type { ShotVelocitiesRequest, ShotVelocitiesResponse, ShotVelocityItem } from '../../models';
 
 export type InputFieldValue = { value: string; unit: string } | null;
 
@@ -83,8 +79,30 @@ export const mapRemoteToVelocityState = (
   estadoDisparo: VelocityIntroductionState['estadoDisparo'],
   currentDataForm?: { radarDoppler: string | null; antena: string | null },
 ): Partial<VelocityIntroductionState> => {
-  const velocityItem: ShotVelocityItem | undefined = response.velocities?.[0];
+  const selectedEquipment = buildRadarAntenaCombinedValue(
+    currentDataForm?.radarDoppler ?? null,
+    currentDataForm?.antena ?? null,
+  );
+  const velocityItem =
+    response.velocities?.find(
+      (item) =>
+        buildRadarAntenaCombinedValue(
+          item.radarDopplerId === undefined || item.radarDopplerId === null ? null : String(item.radarDopplerId),
+          item.antennaId === undefined || item.antennaId === null ? null : String(item.antennaId),
+        ) === selectedEquipment,
+    ) ?? response.velocities?.[0];
 
+  return mapVelocityItemToState(velocityItem, serie, disparo, estadoDisparo, currentDataForm);
+};
+
+/** Proyecta una sola configuración de equipo al formulario visible. */
+export const mapVelocityItemToState = (
+  velocityItem: ShotVelocityItem | undefined,
+  serie: string | null,
+  disparo: string | null,
+  estadoDisparo: VelocityIntroductionState['estadoDisparo'],
+  currentDataForm?: { radarDoppler: string | null; antena: string | null },
+): Partial<VelocityIntroductionState> => {
   const radarDoppler =
     velocityItem?.radarDopplerId !== undefined && velocityItem?.radarDopplerId !== null
       ? String(velocityItem.radarDopplerId)

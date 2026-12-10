@@ -133,7 +133,8 @@ describe('ArmamentIntroductionMassConfigDialog', () => {
             queryParams: of({}),
             snapshot: { params: routeParams, queryParams: {} },
           },
-        }, provideTranslateService(),
+        },
+        provideTranslateService(),
       ],
     });
 
@@ -295,6 +296,28 @@ describe('ArmamentIntroductionMassConfigDialog', () => {
 
     expect(await tubeSerialSelect.getValueText()).toBe('SN-T-101');
     expect(view.fixture.componentInstance.formModel().tubo).toBe('21101');
+  });
+
+  it('does not auto-select the only available weapon serial', async () => {
+    const data = structuredClone(mockData);
+    data.weaponItems = data.weaponItems.filter((item) => item.id === 21017);
+    const { user, view } = await runSetup(data);
+    const seriesSelect = await getSelectByIndex(0);
+    await seriesSelect.open();
+    await user.click(screen.getByText('Funcionamiento I'));
+
+    const weaponSelect = await getSelectByIndex(1);
+    await weaponSelect.open();
+    await user.click(screen.getByText('Arma 01'));
+
+    const serialSelect = await getSelectByIndex(2);
+    expect(view.fixture.componentInstance.formModel().weaponItemId).toBeNull();
+    expect(await serialSelect.getValueText()).not.toBe('SN-A-17');
+    expect(view.fixture.componentInstance.weaponSerialOptions()).toEqual([{ value: '21017', label: 'SN-A-17' }]);
+
+    await serialSelect.open();
+    await user.click(screen.getByRole('option', { name: 'SN-A-17' }));
+    expect(view.fixture.componentInstance.formModel().weaponItemId).toBe('21017');
   });
 
   it('updates computed serial numbers when weapon and tube selections change', async () => {

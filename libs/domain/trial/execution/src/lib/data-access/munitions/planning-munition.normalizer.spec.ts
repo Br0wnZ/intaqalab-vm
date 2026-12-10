@@ -179,6 +179,37 @@ describe('planning-munition.normalizer', () => {
       expect(sub.isFuse).toBe(true);
     });
 
+    it('preserves numeric denomination IDs used by equipment selection', () => {
+      const configs = normalizePlanningMunitions({
+        series: [
+          {
+            seriesId: 'series-numeric',
+            configurations: [
+              {
+                id: 'config-numeric',
+                munitionTypeId: 4,
+                denomination: { id: 4, name: 'Munición planificada' },
+                components: [
+                  {
+                    id: 'component-numeric',
+                    type: { id: 5, label: 'Componente', type: 'MUNITION_COMPONENT' },
+                    denomination: { id: 5, name: 'Componente planificado' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(configs[0]?.mainComponent?.denominationId).toBe('4');
+      expect(configs[0]?.mainComponent?.componentTypeId).toBe('4');
+      expect(configs[0]?.mainComponent?.denominationName).toBe('Munición planificada');
+      expect(configs[0]?.subComponents[0]?.denominationId).toBe('5');
+      expect(configs[0]?.subComponents[0]?.componentTypeId).toBe('5');
+      expect(configs[0]?.subComponents[0]?.denominationName).toBe('Componente planificado');
+    });
+
     it('handles string denominations and nested typeId objects', () => {
       const raw = {
         series: [

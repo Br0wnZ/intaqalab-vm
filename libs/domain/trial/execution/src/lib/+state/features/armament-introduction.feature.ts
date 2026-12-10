@@ -3,6 +3,7 @@ import { patchState, signalStoreFeature, withComputed, withMethods, withState } 
 
 import { ShotArmamentService } from '../../data-access';
 import type { ArmamentBulkConfigurationRequest } from '../../execution/models';
+import type { ShotArmamentRequest } from '../../execution/models/armament.models';
 import type {
   ArmamentIntroductionState,
   CalibryEquipmentOption,
@@ -14,9 +15,11 @@ import type {
 
 interface ArmamentIntroductionSlice {
   armamentIntroduction: ArmamentIntroductionState;
+  armamentEquipmentDrafts: Record<string, { draft: ShotArmamentRequest; baseline: ShotArmamentRequest | null }>;
 }
 
 const initialState: ArmamentIntroductionSlice = {
+  armamentEquipmentDrafts: {},
   armamentIntroduction: {
     serie: null,
     disparo: null,
@@ -74,6 +77,37 @@ export function withArmamentIntroduction() {
       updateArmamentIntroduction(updates: Partial<ArmamentIntroductionState>): void {
         patchState(store, (state) => ({
           armamentIntroduction: { ...state.armamentIntroduction, ...updates },
+        }));
+      },
+      cacheArmamentEquipmentDraft(key: string, remote: ShotArmamentRequest): void {
+        patchState(store, (state) => {
+          const current = state.armamentEquipmentDrafts[key];
+          if (current?.baseline !== null && current?.baseline !== undefined) return {};
+          return {
+            armamentEquipmentDrafts: {
+              ...state.armamentEquipmentDrafts,
+              [key]: { draft: current?.draft ?? structuredClone(remote), baseline: structuredClone(remote) },
+            },
+          };
+        });
+      },
+      updateArmamentEquipmentDraft(key: string, draft: ShotArmamentRequest): void {
+        patchState(store, (state) => ({
+          armamentEquipmentDrafts: {
+            ...state.armamentEquipmentDrafts,
+            [key]: {
+              draft: structuredClone(draft),
+              baseline: state.armamentEquipmentDrafts[key]?.baseline ?? null,
+            },
+          },
+        }));
+      },
+      saveArmamentEquipmentDraft(key: string, saved: ShotArmamentRequest): void {
+        patchState(store, (state) => ({
+          armamentEquipmentDrafts: {
+            ...state.armamentEquipmentDrafts,
+            [key]: { draft: structuredClone(saved), baseline: structuredClone(saved) },
+          },
         }));
       },
 

@@ -5,10 +5,12 @@ import { getFixture } from '../../utils';
 import { getArmamentDispatcher, updateArmamentDispatcher } from '../armament/trial-armament-dispatcher';
 import type { PlanningChange } from '../execution/planning-changes-store';
 import { applyPlanningChanges, createPlanningChanges } from '../execution/planning-changes-store';
+import { MEASURES_CATALOG } from '../measures';
 import { getAcceptedChanges, resolveRevision } from './planning-revision';
 import {
   projectArmament,
   projectConditions,
+  projectMeasures,
   projectMunitions,
   projectPlanningInfo,
 } from './planning-revision-projectors';
@@ -34,7 +36,7 @@ function change(overrides: Partial<PlanningChange>): PlanningChange {
     affectedShots: ['D1'],
     status: 'ACCEPTED',
     requiresApproval: false,
-    requestClient: false,
+    requestedByClient: false,
     createdBy: 'u',
     createdAt: '2026-01-01T00:00:00.000Z',
     decidedBy: null,
@@ -156,6 +158,65 @@ describe('projectors', () => {
     expect(projected.series[0]?.configurations?.[0]?.components?.[0]?.['batch']).toBe('Y');
   });
 
+  it('should project series-measure updates, additions, and deletions without mutating baseline', () => {
+    const catalogMeasure = MEASURES_CATALOG.find((item) => item.unit === 'BALLISTICS');
+    if (!catalogMeasure) throw new Error('Expected a ballistics measure in the catalog fixture');
+    const baseline = {
+      series: [
+        {
+          seriesId: 'series-1',
+          measures: {
+            topographyMeasures: [{ id: 'existing-measure', name: 'Tiempo', minLimit: 1 }],
+            munitionsMeasures: [],
+            armamentMeasures: [],
+            ballisticsMeasures: [{ id: 'deleted-measure', name: 'Remove me' }],
+          },
+        },
+      ],
+    };
+
+    const projected = projectMeasures(baseline, [
+      change({
+        resourceType: 'SERIES_MEASURE',
+        resourceId: 'existing-measure',
+        seriesId: 'series-1',
+        field: 'minLimit',
+        newValue: '2.5',
+      }),
+      change({
+        id: 'delete-measure',
+        resourceType: 'SERIES_MEASURE',
+        resourceId: 'deleted-measure',
+        seriesId: 'series-1',
+        field: null,
+        operation: 'DELETE',
+        oldValue: null,
+        newValue: null,
+      }),
+      change({
+        id: 'add-measure',
+        resourceType: 'SERIES_MEASURE',
+        resourceId: 'added-measure',
+        seriesId: 'series-1',
+        field: null,
+        operation: 'ADD',
+        oldValue: null,
+        newValue: JSON.stringify({
+          measureId: catalogMeasure.id,
+          type: 'BALLISTICS',
+          measureUnit: 'M_S',
+          minLimit: 3,
+          maxLimit: 4,
+        }),
+      }),
+    ]);
+
+    expect(projected.series[0]?.measures.topographyMeasures[0]?.minLimit).toBe(2.5);
+    expect(projected.series[0]?.measures.ballisticsMeasures.map((measure) => measure.id)).toEqual(['added-measure']);
+    expect(baseline.series[0]?.measures.topographyMeasures[0]?.minLimit).toBe(1);
+    expect(baseline.series[0]?.measures.ballisticsMeasures.map((measure) => measure.id)).toEqual(['deleted-measure']);
+  });
+
   it('should never substitute shotId for armament resourceId', () => {
     const baseline = {
       series: [
@@ -262,7 +323,7 @@ describe('armament identity in mock persistence', () => {
     if (!draft) throw new Error('Expected created armament change');
     expect(draft.resourceId).toBe(target.armament.id);
     expect(draft.shotId).toBeNull();
-    applyPlanningChanges(trialId, [{ id: draft.id, requiresApproval: false, requestClient: false }]);
+    applyPlanningChanges(trialId, [{ id: draft.id, requiresApproval: false, requestedByClient: false }]);
 
     const projected = getArmamentDispatcher(request({ revision: 'execution' }, trialId));
     const shots = projected.series.flatMap((series) => series.shots);

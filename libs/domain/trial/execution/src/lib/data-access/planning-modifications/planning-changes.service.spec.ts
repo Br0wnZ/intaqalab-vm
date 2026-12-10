@@ -22,7 +22,7 @@ const created: PlanningChange = {
   newValue: 'New',
   status: 'DRAFT',
   requiresApproval: false,
-  requestClient: false,
+  requestedByClient: false,
   createdBy: 'user-1',
   createdAt: '2026-11-25T10:00:00Z',
   decidedBy: null,
@@ -121,18 +121,74 @@ describe('PlanningChangesService', () => {
 
   it('should apply remote change ids using POST without revision query parameters', async () => {
     const promise = service.apply(FIRE_TRIAL_ID, {
-      changes: [{ id: 'change-1', requiresApproval: false, requestClient: true }],
+      changes: [{ id: 'change-1', requiresApproval: false, requestedByClient: true }],
     });
 
     const request = http.expectOne(`${EXPECTED_CHANGES_URL}/apply`);
     expect(request.request.method).toBe('POST');
     expect(request.request.params.keys()).toEqual([]);
     expect(request.request.body).toEqual({
-      changes: [{ id: 'change-1', requiresApproval: false, requestClient: true }],
+      changes: [{ id: 'change-1', requiresApproval: false, requestedByClient: true }],
     });
-    request.flush([{ ...created, status: 'PENDING', requestClient: true }]);
+    request.flush([{ ...created, status: 'PENDING', requestedByClient: true }]);
 
-    await expect(promise).resolves.toEqual([{ ...created, status: 'PENDING', requestClient: true }]);
+    await expect(promise).resolves.toEqual([{ ...created, status: 'PENDING', requestedByClient: true }]);
+  });
+
+  it('should create added series measures with catalog identity and API resource type', () => {
+    const changes = diffPlanningFormSnapshot(
+      {
+        section: 'measures',
+        baseline: { series: [{ id: 'series-1', topografia: [] }], seriesConfiguration: false },
+        current: {
+          series: [
+            {
+              id: 'series-1',
+              topografia: [{ id: 'measure-1', measureUnit: 'M', minLimit: 1, maxLimit: 2, deviation: null }],
+            },
+          ],
+          seriesConfiguration: false,
+        },
+      },
+      { fireTrialId: FIRE_TRIAL_ID },
+    );
+
+    expect(toCreatePlanningChangesRequest(changes)).toEqual({
+      changes: [
+        {
+          resourceType: 'SERIES_MEASURE',
+          seriesId: 'series-1',
+          operation: 'ADD',
+          oldValue: null,
+          newValue:
+            '{"measureId":"measure-1","type":"TOPOGRAPHY","measureUnit":"M","minLimit":1,"maxLimit":2,"deviation":null}',
+        },
+      ],
+    });
+  });
+
+  it('should create removed series measures using persisted identity and DELETE operation', () => {
+    const changes = diffPlanningFormSnapshot(
+      {
+        section: 'measures',
+        baseline: { series: [{ id: 'series-1', topografia: [{ id: 'series-measure-1' }] }] },
+        current: { series: [{ id: 'series-1', topografia: [] }] },
+      },
+      { fireTrialId: FIRE_TRIAL_ID },
+    );
+
+    expect(toCreatePlanningChangesRequest(changes)).toEqual({
+      changes: [
+        {
+          resourceType: 'SERIES_MEASURE',
+          resourceId: 'series-measure-1',
+          seriesId: 'series-1',
+          operation: 'DELETE',
+          oldValue: null,
+          newValue: null,
+        },
+      ],
+    });
   });
 
   it('should POST the edited shot, configuration and armament identities from form snapshots', async () => {

@@ -36,7 +36,8 @@ describe('PiezoPressureIntroduction', () => {
         provideHttpClientTesting(),
         { provide: WidgetStateService, useValue: mockWidgetStateService },
         ExecutionStore,
-        ...extraProviders, provideTranslateService(),
+        ...extraProviders,
+        provideTranslateService(),
       ],
     });
 
@@ -82,6 +83,88 @@ describe('PiezoPressureIntroduction', () => {
     fixture.componentInstance.onDisparoSelected('disparo-2');
     expect(fixture.componentInstance.formState().dirty).toBe(false);
     expect(fixture.componentInstance.formState().touched).toBe(false);
+  });
+
+  it('keeps all piezo positions and their equipment in an in-memory draft per shot', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-a', disparo: 'shot-a' });
+    fixture.componentInstance['piezoPressures'].set([
+      {
+        position: 'CLOSING',
+        piezoelectricSensorId: 11,
+        amplifierId: 21,
+        dataAcquisitionSystemId: 31,
+        maxPressure: 100,
+        maxPressureUnit: 'BAR',
+      },
+      {
+        position: 'HALF',
+        piezoelectricSensorId: 12,
+        amplifierId: 22,
+        dataAcquisitionSystemId: 32,
+        maxPressure: 200,
+        maxPressureUnit: 'BAR',
+      },
+    ]);
+
+    fixture.componentInstance.onSensorModelChange('CLOSING', {
+      position: 'CLOSING',
+      piezoelectricSensorId: 11,
+      amplifierId: 21,
+      dataAcquisitionSystemId: 31,
+      maxPressure: 150,
+      maxPressureUnit: 'BAR',
+    });
+    fixture.componentInstance.onDisparoSelected('shot-b');
+
+    expect(store.piezoPressureDrafts()[JSON.stringify(['series-a', 'shot-a'])]?.piezoPressures).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ position: 'CLOSING', piezoelectricSensorId: 11, maxPressure: 150 }),
+        expect.objectContaining({ position: 'HALF', piezoelectricSensorId: 12, maxPressure: 200 }),
+      ]),
+    );
+  });
+
+  it('sends the complete configured position array in the shot pressures PUT', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const service = TestBed.inject(ShotPressuresService);
+    const updateSpy = vi.spyOn(service, 'updateShotPressures').mockResolvedValue({
+      piezoPressures: [],
+    });
+    store.setFireTrialId('trial-pressures');
+    store.setOptimisticActiveShot('series-a', 'shot-a');
+    vi.spyOn(fixture.componentInstance['shotLock'], 'readOnly').mockReturnValue(false);
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-a', disparo: 'shot-a' });
+    fixture.componentInstance['piezoPressures'].set([
+      {
+        position: 'CLOSING',
+        piezoelectricSensorId: 11,
+        amplifierId: 21,
+        dataAcquisitionSystemId: 31,
+        maxPressure: 100,
+      },
+      { position: 'HALF', piezoelectricSensorId: 12, amplifierId: 22, dataAcquisitionSystemId: 32, maxPressure: 200 },
+      { position: 'SHELL', piezoelectricSensorId: 13, amplifierId: 23, dataAcquisitionSystemId: 33, maxPressure: 300 },
+      { position: 'OTHER', piezoelectricSensorId: 14, amplifierId: 24, dataAcquisitionSystemId: 34, maxPressure: 400 },
+    ]);
+
+    await fixture.componentInstance.saveForm();
+
+    expect(updateSpy).toHaveBeenCalledWith(
+      'trial-pressures',
+      'series-a',
+      'shot-a',
+      expect.objectContaining({
+        piezoPressures: expect.arrayContaining([
+          expect.objectContaining({ position: 'CLOSING', piezoelectricSensorId: 11 }),
+          expect.objectContaining({ position: 'HALF', piezoelectricSensorId: 12 }),
+          expect.objectContaining({ position: 'SHELL', piezoelectricSensorId: 13 }),
+          expect.objectContaining({ position: 'OTHER', piezoelectricSensorId: 14 }),
+        ]),
+      }),
+    );
   });
 
   it('patches form with API response containing data', async () => {

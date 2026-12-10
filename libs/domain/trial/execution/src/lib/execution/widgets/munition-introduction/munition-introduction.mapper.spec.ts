@@ -8,6 +8,8 @@ import {
   mapShotsToDisparoOptions,
   numToField,
   parseNum,
+  toDateTimeLocalInput,
+  toUtcIsoDateTime,
 } from './munition-introduction.mapper';
 
 describe('munition-introduction.mapper', () => {
@@ -22,6 +24,17 @@ describe('munition-introduction.mapper', () => {
       expect(parseNum({ value: '42,5', unit: 'g' })).toBe(42.5);
       expect(parseNum({ value: '', unit: 'g' })).toBeNull();
       expect(parseNum({ value: 'abc', unit: 'g' })).toBeNull();
+    });
+  });
+
+  describe('weighing date-time conversion', () => {
+    it('serializes local date-time values as UTC ISO strings with seconds', () => {
+      const localValue = '2026-08-21T10:35:01';
+      const expectedUtcValue = new Date(localValue).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+      expect(toUtcIsoDateTime(localValue)).toBe(expectedUtcValue);
+      expect(toUtcIsoDateTime(localValue)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+      expect(toDateTimeLocalInput(expectedUtcValue)).toBe(toDateTimeLocalInput(localValue));
     });
   });
 
@@ -219,6 +232,50 @@ describe('munition-introduction.mapper', () => {
   });
 
   describe('mapMunitionStateToRequest', () => {
+    it('preserves remote runtime data when saving identification only', () => {
+      const request = mapMunitionStateToRequest({
+        componentId: 'comp-1',
+        identificacion: { denominacion: '42', observaciones: 'Prepared identification' },
+        weightDataByBalance: {},
+        acondicionamiento: { fechaHoraEntrada: 'new-local-date' },
+        identificationOnly: true,
+        existingComponents: [
+          {
+            componentId: 'comp-1',
+            weightData: [{ balanceId: 21031, weight: 43.567891, weighingDateTime: '2026-08-21T10:34:12Z' }],
+            conditioningData: {
+              climaticChamberId: 21045,
+              chamberEntryDateTime: '2026-08-21T08:00:32Z',
+              chamberExitDateTime: null,
+              observations: 'Remote conditioning',
+            },
+          },
+        ],
+      });
+      expect(request.components[0]?.identificationData?.observations).toBe('Prepared identification');
+      expect(request.components[0]?.weightData).toEqual([
+        { balanceId: 21031, weight: 43.567891, weighingDateTime: '2026-08-21T10:34:12Z' },
+      ]);
+      expect(request.components[0]?.conditioningData).toEqual({
+        climaticChamberId: 21045,
+        chamberEntryDateTime: '2026-08-21T08:00:32Z',
+        chamberExitDateTime: null,
+        observations: 'Remote conditioning',
+      });
+    });
+
+    it('does not create runtime data for new identification-only components', () => {
+      const request = mapMunitionStateToRequest({
+        componentId: 'comp-1',
+        identificacion: { denominacion: '42' },
+        weightDataByBalance: {},
+        acondicionamiento: { camara: '21045' },
+        identificationOnly: true,
+      });
+      expect(request.components[0]?.weightData).toBeNull();
+      expect(request.components[0]?.conditioningData).toBeNull();
+    });
+
     it('should build weightData array from weightDataByBalance', () => {
       const req = mapMunitionStateToRequest({
         componentId: 'comp-1',
@@ -276,6 +333,35 @@ describe('munition-introduction.mapper', () => {
       expect(bal02Entry?.weight).toBe(41);
 
       expect(comp.conditioningData?.climaticChamberId).toBe(21045);
+    });
+
+    it('should serialize entered weight data without a selected balance', () => {
+      const weighingDateTime = '2026-08-21T10:35:01';
+      const request = mapMunitionStateToRequest({
+        componentId: 'comp-1',
+        identificacion: {},
+        weightDataByBalance: {
+          __unassigned__: {
+            componente: 'comp-1',
+            balance: null,
+            weight: 42.5,
+            weightAdded: null,
+            weightRemoved: null,
+            weighingDateTime,
+            weighingRange: null,
+            observations: null,
+          },
+        },
+        acondicionamiento: {},
+      });
+
+      expect(request.components[0]?.weightData).toEqual([
+        expect.objectContaining({
+          balanceId: null,
+          weight: 42.5,
+          weighingDateTime: toUtcIsoDateTime(weighingDateTime),
+        }),
+      ]);
     });
 
     it('should set weightData to null if weightDataByBalance is empty', () => {

@@ -77,6 +77,50 @@ describe('planning changes fixture store', () => {
     expect(getPlanningChanges(trialId)).toHaveLength(2);
   });
 
+  it('should create ADD and DELETE series-measure drafts using the consolidated contract fields', () => {
+    const trialId = 'trial-series-measure-operations';
+    const created = createPlanningChanges(trialId, [
+      {
+        resourceType: 'SERIES_MEASURE',
+        seriesId: 'series-1',
+        operation: 'ADD',
+        oldValue: null,
+        newValue: '{"measureId":"catalog-measure","type":"BALLISTICS"}',
+      },
+      {
+        resourceType: 'SERIES_MEASURE',
+        resourceId: 'series-measure-1',
+        seriesId: 'series-1',
+        operation: 'DELETE',
+        oldValue: null,
+        newValue: null,
+      },
+    ]);
+
+    expect(created).toHaveLength(2);
+    expect(created?.[0]).toMatchObject({
+      resourceType: 'SERIES_MEASURE',
+      seriesId: 'series-1',
+      operation: 'ADD',
+      field: null,
+      oldValue: null,
+      newValue: '{"measureId":"catalog-measure","type":"BALLISTICS"}',
+      status: 'DRAFT',
+      requestedByClient: false,
+    });
+    expect(created?.[0]?.resourceId).toBeTruthy();
+    expect(created?.[1]).toMatchObject({
+      resourceType: 'SERIES_MEASURE',
+      resourceId: 'series-measure-1',
+      seriesId: 'series-1',
+      operation: 'DELETE',
+      field: null,
+      oldValue: null,
+      newValue: null,
+      status: 'DRAFT',
+    });
+  });
+
   it('should reject duplicate resource-field entries without partially creating the batch', () => {
     const trialId = 'trial-duplicate-fields';
     const duplicate = {
@@ -117,8 +161,8 @@ describe('planning changes fixture store', () => {
     if (!first || !second) throw new Error('Expected created changes');
 
     const processed = applyPlanningChanges(trialId, [
-      { id: first.id, requiresApproval: false, requestClient: false },
-      { id: second.id, requiresApproval: false, requestClient: true },
+      { id: first.id, requiresApproval: false, requestedByClient: false },
+      { id: second.id, requiresApproval: false, requestedByClient: true },
     ]);
 
     expect(processed.map((change) => change.status)).toEqual(['ACCEPTED', 'PENDING']);

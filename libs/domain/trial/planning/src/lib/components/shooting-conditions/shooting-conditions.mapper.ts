@@ -8,15 +8,19 @@ import type {
 } from '../../models/shooting-conditions.model';
 import type { Serie as SeriesAndShotsSerie } from '../../utils-models/series-and-shots.model';
 
+function mapAngleUnit(unit: string): ShootingConditionsUnits['orientation'] {
+  return (unit === '°°' ? MeasureUnitEnum.MILS : unit) as ShootingConditionsUnits['orientation'];
+}
+
 export function mapDataToRequest(formData: Serie[]): Omit<UpdateConditionsRequest, 'trialId'> {
   const firstShot = formData[0]?.shots[0];
   const units: ShootingConditionsUnits | undefined = firstShot
     ? {
         distance: (firstShot.distanceUnit as ShootingConditionsUnits['distance']) ?? null,
-        orientation: (firstShot.orientationUnit as ShootingConditionsUnits['orientation']) ?? null,
-        targetInclination: (firstShot.targetInclinationUnit as ShootingConditionsUnits['targetInclination']) ?? null,
-        elevation: (firstShot.elevationUnit as ShootingConditionsUnits['elevation']) ?? null,
-        angle: (firstShot.angleUnit as ShootingConditionsUnits['angle']) ?? null,
+        orientation: mapAngleUnit(firstShot.orientationUnit),
+        targetInclination: mapAngleUnit(firstShot.targetInclinationUnit),
+        elevation: mapAngleUnit(firstShot.elevationUnit),
+        angle: mapAngleUnit(firstShot.angleUnit),
         range: (firstShot.rangeUnit as ShootingConditionsUnits['range']) ?? null,
         functioningHeight: (firstShot.functioningHeightUnit as ShootingConditionsUnits['functioningHeight']) ?? null,
         nominalSpeed: (firstShot.nominalSpeedUnit as ShootingConditionsUnits['nominalSpeed']) ?? null,
@@ -51,8 +55,8 @@ export function mapDataToRequest(formData: Serie[]): Omit<UpdateConditionsReques
             targetMaterialId: hasTarget ? rest.targetMaterialId : '',
             targetDimensionsId: hasTarget ? rest.targetDimensionsId : '',
             targetThicknessId: hasTarget ? rest.targetThicknessId : '',
-            distance: hasTarget ? rest.distance : 0,
-            targetInclination: hasTarget ? rest.targetInclination : 0,
+            distance: hasTarget ? rest.distance : null,
+            targetInclination: hasTarget ? rest.targetInclination : null,
           };
         },
       ),
@@ -85,8 +89,9 @@ export function buildSeriesFromStore(
           return {
             ...existing,
             shotId: shot.id,
-            projectileWeight: existing.projectileWeight ?? 0,
-            nominalSpeed: existing.nominalSpeed ?? 0,
+            orientationUnit: existing.orientationUnit || conditionsUnits?.orientation || MeasureUnitEnum.MILS,
+            projectileWeight: existing.projectileWeight,
+            nominalSpeed: existing.nominalSpeed,
           };
         // Default shot: usa las unidades del backend si ya llegaron
         return {
@@ -97,26 +102,26 @@ export function buildSeriesFromStore(
           targetMaterialId: '',
           targetDimensionsId: '',
           targetThicknessId: '',
-          distance: 0,
+          distance: null,
           distanceUnit: conditionsUnits?.distance ?? 'M',
-          targetInclination: 0,
+          targetInclination: null,
           targetInclinationUnit: conditionsUnits?.targetInclination ?? 'DEGREES',
-          orientation: 0,
-          orientationUnit: conditionsUnits?.orientation ?? 'DEGREES',
-          elevation: 0,
+          orientation: null,
+          orientationUnit: conditionsUnits?.orientation ?? MeasureUnitEnum.MILS,
+          elevation: null,
           elevationUnit: conditionsUnits?.elevation ?? 'DEGREES',
-          angle: 0,
+          angle: null,
           angleUnit: conditionsUnits?.angle ?? 'DEGREES',
-          range: 0,
+          range: null,
           rangeUnit: conditionsUnits?.range ?? 'M',
           impactZoneId: '',
-          functioningHeight: 0,
+          functioningHeight: null,
           functioningHeightUnit: conditionsUnits?.functioningHeight ?? 'M',
-          projectileWeight: 0,
+          projectileWeight: null,
           projectileWeightUnit: conditionsUnits?.projectileWeight ?? 'KG',
-          nominalSpeed: 0,
+          nominalSpeed: null,
           nominalSpeedUnit: conditionsUnits?.nominalSpeed ?? 'M_S',
-          powderWeight: 0,
+          powderWeight: null,
           powderWeightUnit: conditionsUnits?.powderWeight ?? MeasureUnitEnum.G,
           observations: '',
         };

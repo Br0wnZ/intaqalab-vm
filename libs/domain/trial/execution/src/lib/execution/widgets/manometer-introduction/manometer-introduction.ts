@@ -33,6 +33,7 @@ import type {
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { FormTouchDirective } from '../directives/form-touch.directive';
+import { uniqueEquipmentSelectorOptions, zipEquipmentSelectionRows } from '../utils/equipment-selector-options';
 import { createSelectionGuard, shotSelectionKey } from '../utils/selection-guard';
 import {
   buildDisparoOptions,
@@ -57,12 +58,6 @@ import {
   numToField,
   parseNum,
 } from './manometer-introduction.mapper';
-
-const MANOMETER_EQUIPMENT_CATEGORIES = [
-  EquipmentTypeEnum.PRESSURE_GAUGE,
-  EquipmentTypeEnum.CRUSHER,
-  EquipmentTypeEnum.PROBE,
-] as const;
 
 export type { InputFieldValue };
 
@@ -381,44 +376,38 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
     if (!serie || !disparo) return [];
 
     const itemsByCategory = this.#manometerEquipments.itemsByCategory();
-    const assignedIdsByCategory = new Map<EquipmentTypeEnum, Set<string>>(
-      MANOMETER_EQUIPMENT_CATEGORIES.map((category) => [category, new Set<string>()]),
-    );
-
-    for (const selection of this.#manometerEquipments.selections()) {
-      if (
-        !MANOMETER_EQUIPMENT_CATEGORIES.some((category) => category === selection.categoryId) ||
-        !selection.seriesIds?.includes(serie) ||
-        !selection.shotIds?.includes(disparo)
-      ) {
-        continue;
-      }
-
-      assignedIdsByCategory.get(selection.categoryId)?.add(String(selection.equipmentItemId));
-    }
-
-    const itemsForCategory = (category: EquipmentTypeEnum) => {
-      const assignedIds = assignedIdsByCategory.get(category);
-      return (itemsByCategory[category] ?? []).filter((item) => assignedIds?.has(item.id));
-    };
+    const selections = this.#manometerEquipments
+      .selections()
+      .filter((selection) => selection.seriesIds?.includes(serie) && selection.shotIds?.includes(disparo));
+    const itemsForCategory = (category: EquipmentTypeEnum) =>
+      selections
+        .filter((selection) => selection.categoryId === category)
+        .map((selection) => {
+          const itemId = String(selection.equipmentItemId);
+          return (itemsByCategory[category] ?? []).find((item) => item.id === itemId) ?? null;
+        });
     const manometros = itemsForCategory(EquipmentTypeEnum.PRESSURE_GAUGE);
     const crushers = itemsForCategory(EquipmentTypeEnum.CRUSHER);
     const micrometros = itemsForCategory(EquipmentTypeEnum.PROBE);
-
-    return manometros.flatMap((manometro) =>
-      crushers.flatMap((crusher) =>
-        micrometros.map((micrometroPalpador) => ({
-          value: buildManometerEquipmentValue({
-            manometro: manometro.id,
-            crusher: crusher.id,
-            micrometroPalpador: micrometroPalpador.id,
-          }),
-          manometroLabel: manometro.label,
-          crusherLabel: crusher.label,
-          micrometroPalpadorLabel: micrometroPalpador.label,
-        })),
-      ),
+    const result = zipEquipmentSelectionRows([manometros, crushers, micrometros]).flatMap(
+      ([manometro, crusher, micrometroPalpador]) => {
+        if (!manometro || !crusher || !micrometroPalpador) return [];
+        return [
+          {
+            value: buildManometerEquipmentValue({
+              manometro: manometro.id,
+              crusher: crusher.id,
+              micrometroPalpador: micrometroPalpador.id,
+            }),
+            manometroLabel: manometro.label,
+            crusherLabel: crusher.label,
+            micrometroPalpadorLabel: micrometroPalpador.label,
+          },
+        ];
+      },
     );
+
+    return uniqueEquipmentSelectorOptions(result);
   });
 
   protected readonly selectedEquipmentValue = computed(() => {
@@ -567,12 +556,12 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
   }
 
   onSerieSelected(serie: string | null): void {
-    this.selectorFormModel.update((current) => ({ ...current, serie }));
     this.#setSelection(serie, this.disparoOptions()[0]?.value ?? null);
   }
 
   onDisparoSelected(disparo: string | null): void {
     const current = this.selectorFormModel();
+    this.#syncCurrentDraftToStore();
     this.selectorFormModel.set({
       ...current,
       disparo,
@@ -586,13 +575,22 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
     const selection = mapManometerEquipmentValueToSelection(value);
     if (!selection) return;
 
-    const previousManometro = this.dataFormModel().manometro;
-    if (previousManometro !== selection.manometro) {
-      this.#syncCurrentDraftToStore(previousManometro);
-      const selectedData = this.#store
-        .manometerIntroduction()
-        .manometerPressures.find((entry) => entry.pressureGaugeId === selection.manometro);
-      this.#applyDataToForm(selectedData, selection.manometro);
+    const previousSelection = this.dataFormModel();
+    const selectionChanged =
+      previousSelection.manometro !== selection.manometro ||
+      previousSelection.crusher !== selection.crusher ||
+      previousSelection.micrometroPalpador !== selection.micrometroPalpador;
+    if (selectionChanged) {
+      this.#syncCurrentDraftToStore(previousSelection.manometro);
+      const entries = this.#store.manometerIntroduction().manometerPressures;
+      const selectedPairData = entries.find(
+        (entry) =>
+          entry.pressureGaugeId === selection.manometro &&
+          entry.crusherId === selection.crusher &&
+          entry.probeId === selection.micrometroPalpador,
+      );
+      const selectedData = entries.find((entry) => entry.pressureGaugeId === selection.manometro);
+      this.#applyDataToForm(selectedPairData ?? selectedData, selection.manometro);
     }
 
     this.dataFormModel.set(selection);
@@ -622,6 +620,7 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
   }
 
   #setSelection(serie: string | null, disparo: string | null): void {
+    this.#syncCurrentDraftToStore();
     this.selectorFormModel.set({
       serie,
       disparo,
@@ -666,6 +665,7 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
 
       try {
         await this.#shotManometerPressuresService.updateShotManometerPressures(fireTrialId, serie, disparo, payload);
+        this.#cacheCurrentShotDraft();
         this.#syncSnapshot();
         this.shotLock.lock();
       } catch (error) {
@@ -697,12 +697,14 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
-      this.#applyRemoteShotData(response);
+      const cached = this.#store.manometerPressureDrafts()[this.#manometerDraftKey(serie, disparo)];
+      this.#applyRemoteShotData(cached ? { manometerPressuresData: cached } : response);
     } catch {
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
-      this.#applyRemoteShotData({ manometerPressuresData: null });
+      const cached = this.#store.manometerPressureDrafts()[this.#manometerDraftKey(serie, disparo)];
+      this.#applyRemoteShotData({ manometerPressuresData: cached ?? null });
     }
   }
 
@@ -718,7 +720,16 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
     this.#store.setManometerPressures(data);
 
     const selectedGauge = this.dataFormModel().manometro;
-    const selectedData = data.find((entry) => entry.pressureGaugeId === selectedGauge) ?? data[0];
+    const currentSelection = this.dataFormModel();
+    const selectedData =
+      data.find(
+        (entry) =>
+          entry.pressureGaugeId === selectedGauge &&
+          entry.crusherId === currentSelection.crusher &&
+          entry.probeId === currentSelection.micrometroPalpador,
+      ) ??
+      data.find((entry) => entry.pressureGaugeId === selectedGauge) ??
+      data[0];
     this.#applyDataToForm(selectedData, selectedData?.pressureGaugeId ?? selectedGauge);
     this.#syncSnapshot();
   }
@@ -752,8 +763,22 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
       h5Field: this.h5Field(),
       observaciones: this.observacionesField(),
     });
-    this.#store.upsertManometerPressure(entry);
+    if (manometro) this.#store.upsertManometerPressure(entry);
     this.#store.updateManometerIntroduction(mapRemoteToManometerState({ manometerPressuresData: [entry] }, manometro));
+    this.#cacheCurrentShotDraft();
+  }
+
+  #cacheCurrentShotDraft(): void {
+    const { serie, disparo } = this.selectorFormModel();
+    if (!serie || !disparo) return;
+    this.#store.cacheManometerPressureDraft(
+      this.#manometerDraftKey(serie, disparo),
+      this.#store.manometerIntroduction().manometerPressures,
+    );
+  }
+
+  #manometerDraftKey(serie: string, disparo: string): string {
+    return JSON.stringify([serie, disparo]);
   }
 
   #getHeightField(field: 'h1' | 'h2' | 'h3' | 'h4' | 'h5'): InputFieldValue {

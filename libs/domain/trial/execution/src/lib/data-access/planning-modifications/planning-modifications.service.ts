@@ -15,6 +15,7 @@ import { awaitResourceValue } from '../execution/shared/resource-await';
 import type {
   ApplyChangesRequest,
   PlanningChange,
+  PlanningChangesResponse,
   PlanningModification,
   PlanningModificationTarget,
   ReviewModificationRequest,
@@ -100,7 +101,7 @@ export class PlanningModificationsService {
 
   readonly #changesParams = signal<PlanningModificationTarget | null>(null);
 
-  readonly changesResource = httpResource<PlanningChange[]>(() => {
+  readonly changesResource = httpResource<PlanningChangesResponse>(() => {
     const params = this.#changesParams();
     if (!params) return undefined;
     return {
@@ -121,7 +122,7 @@ export class PlanningModificationsService {
     fireTrialId: FireTrial['id'],
     body: ApplyChangesRequest,
     centerId?: string,
-  ): Promise<PlanningChange[]> {
+  ): Promise<PlanningChangesResponse> {
     return firstValueFrom(
       this.#http.post<PlanningChange[]>(this.#buildTrialPlanningUrl(fireTrialId, centerId, 'changes', 'apply'), body),
     );

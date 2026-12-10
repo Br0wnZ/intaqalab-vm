@@ -11,6 +11,78 @@ Sistema centralizado de gestión de widgets para el grid de ejecución. Incluye:
 
 ---
 
+## 🕒 Widgets disponibles según fase de la prueba
+
+Esta clasificación funcional indica en qué momento de la prueba se informan o editan datos con cada widget. Debe considerarse al diseñar, modificar o analizar widgets de ejecución, además de consultar su implementación y las reglas de permisos/guardado existentes.
+
+> **Numeración W01–W32:** referencia funcional para desarrolladores y Harness AI. No es el valor de `WidgetId`, ni define orden de carga, prioridad o secuencia de ejecución. `WidgetId` y, para Preparación técnica, `techProfile` siguen siendo las referencias del código.
+
+### Antes de iniciar la prueba — ejecución planificada, no en curso
+
+|  Nº | Widget                                                              | `WidgetId` / perfil técnico              |
+| --: | ------------------------------------------------------------------- | ---------------------------------------- |
+|  01 | Preparación ejecución – Armamento                                   | `execution-prep-tech` / `armamento`      |
+|  01 | Preparación ejecución – Municiones                                  | `execution-prep-tech` / `municiones`     |
+|  01 | Preparación ejecución – Velocidades                                 | `execution-prep-tech` / `velocidades`    |
+|  01 | Preparación ejecución – Presiones                                   | `execution-prep-tech` / `presiones`      |
+|  01 | Preparación ejecución – Vídeo                                       | `execution-prep-tech` / `video`          |
+|  01 | Preparación ejecución – Trayectografía                              | `execution-prep-tech` / `trayectografia` |
+|  02 | Preparación ejecución – JLT                                         | `execution-prep-jlt`                     |
+|  06 | Orientación cámaras de vídeo                                        | `video-camera-orientation`               |
+|  07 | Orientación radar de Trayectografía                                 | `radar-trayectography-orientation`       |
+|  15 | Introducción de datos JLT MAO                                       | `jlt-mao`                                |
+|  16 | Introducción de datos Topografía MAO                                | `mao-topography`                         |
+|  18 | Cálculo de datos a la bola (blanco tipo bola, pruebas de espoletas) | `datos-blanco-bola`                      |
+|  20 | Introducción de datos de municiones                                 | `munition-introduction`                  |
+|  22 | Introducción de datos de armamento                                  | `armament-introduction`                  |
+|  23 | Criterios STANAG (boletín meteorológico)                            | `stanag-criterios`                       |
+|  26 | Datos del blanco                                                    | `target-data`                            |
+
+### Durante la ejecución — prueba en curso
+
+|  Nº | Widget                                                       | `WidgetId`                    |
+| --: | ------------------------------------------------------------ | ----------------------------- |
+|  03 | Introducción de datos JLT                                    | `jlt-shot-data`               |
+|  04 | Introducción de datos – Velocidades                          | `velocity-introduction`       |
+|  05 | Introducción de datos – Presión con sensores piezoeléctricos | `piezo-pressure-introduction` |
+|  08 | Seguimiento                                                  | `seguimiento`                 |
+|  09 | Información tarado                                           | `informacion-tarado`          |
+|  10 | Gráfica tarado – Velocidad                                   | `tarado-velocidad-chart`      |
+|  12 | Gráfica tarado – Presiones                                   | `tarado-presion-chart`        |
+|  13 | Información sobrepresión                                     | `overpressure-info`           |
+|  14 | Gráfica sobrepresión                                         | `overpressure-chart`          |
+|  17 | Vigilancia                                                   | `vigilancia`                  |
+|  21 | Introducción de datos – Presión con manómetros               | `manometer-introduction`      |
+|  27 | Introducción de datos de Topografía                          | `topography-introduction`     |
+|  28 | Introducción de datos de Trayectografía                      | `trayectografia-introduction` |
+|  29 | Introducción de datos de vídeo                               | `video-data-introduction`     |
+|  30 | Introducción de datos de Nivel acústico                      | `acoustic-level-introduction` |
+|  31 | Seguridad                                                    | `seguridad`                   |
+|  32 | Introducción de datos – Presión IPG                          | `medidas-presion-ipg`         |
+
+### Después de la ejecución
+
+|  Nº | Widget                                                    | `WidgetId`               |
+| --: | --------------------------------------------------------- | ------------------------ |
+|  09 | Información tarado (también durante la ejecución)         | `informacion-tarado`     |
+|  10 | Gráfica tarado – Velocidad (también durante la ejecución) | `tarado-velocidad-chart` |
+|  11 | Gráfica Uniformidad                                       | `uniformidad-chart`      |
+|  12 | Gráfica tarado – Presiones (también durante la ejecución) | `tarado-presion-chart`   |
+|  13 | Información sobrepresión (también durante la ejecución)   | `overpressure-info`      |
+|  14 | Gráfica sobrepresión (también durante la ejecución)       | `overpressure-chart`     |
+|  17 | Vigilancia (también durante la ejecución)                 | `vigilancia`             |
+|  19 | Cálculo coordenadas de paso                               | `pass-coords`            |
+|  24 | Radar Trayectografía METCMQ                               | `radar-metcmq`           |
+|  25 | Criterio de Grubbs                                        | `grubbs-criterion`       |
+
+### Matices funcionales para cambios
+
+- **W01 Preparación técnica:** las seis variantes comparten `WidgetId.EXECUTION_PREP_TECH`; se distinguen mediante `techProfile` (`armamento`, `municiones`, `velocidades`, `presiones`, `video`, `trayectografia`).
+- **W20 Municiones:** antes de la prueba se informa identificación de la munición. Pesadas y acondicionamiento corresponden a la ejecución en curso; no habilitar esos datos durante preparación. Ver ADR-031.
+- **W06 y W07:** en fase previa permiten consultar orientaciones calculadas y seleccionar equipo/serie/disparo; no convertir resultados calculados en entradas manuales. Ver ADR-031.
+- **W26 Datos del blanco:** disponible antes de iniciar para consultar condiciones planificadas; no inferir ni crear escritura/API que no exista. Ver ADR-031.
+- La fase funcional no sustituye permisos, bloqueo por estado del disparo, validaciones ni política real de persistencia. Antes de cambiar capacidad de edición o guardado, comprobar implementación y ADR aplicables; permitir mostrar un widget en una fase no implica por sí solo autorizar escrituras.
+
 ## 📦 Estructura
 
 ### Widget 15: JLT MAO
@@ -392,6 +464,7 @@ El módulo de **Asignación de Equipos** permite vincular los equipos de medida 
 
 1. **Capa Diálogo (`EquipmentSelectorDialog` + `EquipmentSelectorStore`):**
    - Store local de ciclo de vida efímero que gestiona la edición tabular por familias (tags).
+   - **Velocidad inicial:** cada radar Doppler y cada antena sólo pueden asignarse una vez por disparo. Los equipos seleccionados siguen visibles, pero deshabilitados en otras filas que compartan al menos un disparo, incluso entre páginas. Pueden reutilizarse en disparos distintos; las filas sin disparos no bloquean equipos. Los disparos ocupados por el mismo radar o antena en otra fila también permanecen visibles, pero deshabilitados; la selección automática por series excluye esos disparos. Cambiar equipos o disparos, o eliminar la fila, actualiza la disponibilidad.
    - Inyecta `EquipmentPlanningService` para resolver medidas planificadas (`GET /measures`) y catálogo.
    - **Regla de visibilidad dinámica:** Sólo se muestran las etiquetas (tags) que cumplen simultáneamente dos criterios:
      - Autorizadas según el rol de la unidad técnica del usuario (`resolveVisibleEquipmentTags`).

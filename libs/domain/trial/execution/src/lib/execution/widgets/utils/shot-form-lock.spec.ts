@@ -27,6 +27,16 @@ class UnfiredShotsTestHostComponent {
   });
 }
 
+@Component({ template: '' })
+class PreparationTestHostComponent {
+  readonly selection = signal<ShotSelectionGetter>({ serie: null, disparo: null });
+  readonly lock = injectShotFormLock({
+    selectedSerieId: () => this.selection().serie,
+    selectedShotId: () => this.selection().disparo,
+    allowBeforeExecution: true,
+  });
+}
+
 describe('injectShotFormLock', () => {
   function setup(
     options?: {
@@ -34,6 +44,7 @@ describe('injectShotFormLock', () => {
       activeShotId?: string | null;
       isTrialReadOnly?: boolean;
       isExecutionStarted?: boolean;
+      allowBeforeExecution?: boolean;
       progress?: {
         series: Array<{
           seriesId: string;
@@ -85,14 +96,60 @@ describe('injectShotFormLock', () => {
       providers: [{ provide: ExecutionStore, useValue: mockStore }, WidgetStateService],
     });
 
-    const fixture = allowUnfiredShots
-      ? TestBed.createComponent(UnfiredShotsTestHostComponent)
-      : TestBed.createComponent(TestHostComponent);
+    const fixture = options?.allowBeforeExecution
+      ? TestBed.createComponent(PreparationTestHostComponent)
+      : allowUnfiredShots
+        ? TestBed.createComponent(UnfiredShotsTestHostComponent)
+        : TestBed.createComponent(TestHostComponent);
     const host = fixture.componentInstance;
     const widgetState = TestBed.inject(WidgetStateService);
 
-    return { fixture, host, widgetState, mockStore };
+    return { fixture, host, widgetState, mockStore, isExecutionStarted };
   }
+
+  it('allows opt-in preparation without an active execution and relocks pending shots after start', () => {
+    const { fixture, host, isExecutionStarted } = setup({ allowBeforeExecution: true, isExecutionStarted: false });
+    host.selection.set({ serie: 's-1', disparo: 'sh-3' });
+    fixture.detectChanges();
+    expect(host.lock.readOnly()).toBe(false);
+    expect(host.lock.shotStatus()).toBe('PENDIENTE');
+
+    isExecutionStarted.set(true);
+    fixture.detectChanges();
+    expect(host.lock.readOnly()).toBe(true);
+  });
+
+  it.each([
+    { serie: null, disparo: null },
+    { serie: 's-1', disparo: null },
+    { serie: 's-1', disparo: 'sh-2' },
+  ])('blocks missing or FIRED selections before execution: $serie / $disparo', (selection) => {
+    const { fixture, host } = setup({ allowBeforeExecution: true, isExecutionStarted: false });
+    host.selection.set(selection);
+    fixture.detectChanges();
+    expect(host.lock.readOnly()).toBe(true);
+  });
+
+  it('does not bypass read-only capabilities for opt-in preparation', () => {
+    const { fixture, host } = setup({
+      allowBeforeExecution: true,
+      isExecutionStarted: false,
+      isTrialReadOnly: true,
+    });
+    host.selection.set({ serie: 's-1', disparo: 'sh-3' });
+    fixture.detectChanges();
+    expect(host.lock.readOnly()).toBe(true);
+  });
+
+  it('preserves explicit historical editing for widgets allowing pre-execution data', () => {
+    const { fixture, host } = setup({ allowBeforeExecution: true });
+    host.selection.set({ serie: 's-1', disparo: 'sh-2' });
+    fixture.detectChanges();
+    expect(host.lock.readOnly()).toBe(true);
+    expect(host.lock.canEnableHistoricalEdit()).toBe(true);
+    host.lock.enableHistoricalEdit();
+    expect(host.lock.readOnly()).toBe(false);
+  });
 
   it('keeps form active by default for current in-progress shot', () => {
     const { fixture, host } = setup();

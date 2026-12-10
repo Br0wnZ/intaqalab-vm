@@ -55,6 +55,27 @@ describe('PlanningChangeDetector', () => {
     ]);
   });
 
+  it('should reclassify shot edits when execution progress identifies a fired shot', () => {
+    const detector = new PlanningChangeDetector();
+    detector.replaceFormSnapshot(
+      {
+        section: 'shooting-conditions',
+        baseline: [{ shots: [{ shotId: 'shot-1', elevation: 10 }] }],
+        current: [{ shots: [{ shotId: 'shot-1', elevation: 12 }] }],
+      },
+      context,
+    );
+    expect(detector.getDetectedChanges()[0]?.persistable).toBe(true);
+
+    const refreshed = detector.refreshExecutionContext({ ...context, executedShotIds: ['shot-1'] });
+
+    expect(refreshed.get('shooting-conditions')?.[0]).toMatchObject({
+      resourceId: 'shot-1',
+      persistable: false,
+      localOnlyReason: 'EXECUTED_SHOT',
+    });
+  });
+
   it('should rebase all current form snapshots after accepted changes', () => {
     const detector = new PlanningChangeDetector();
     detector.replaceFormSnapshot(generalEvent('Accepted'), context);

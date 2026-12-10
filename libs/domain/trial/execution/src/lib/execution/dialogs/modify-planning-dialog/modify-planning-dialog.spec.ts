@@ -10,6 +10,8 @@ import { type FireTrial, type TrialCreateModifyForm, TrialStatus } from '@intaqa
 import {
   FeaturePlanningGeneralDataShellComponent,
   type PlanningFormSnapshotEvent,
+  type PlanningSection,
+  type PlanningSectionSaveAvailability,
   type PlanningShellMode,
 } from '@intaqalab/planning';
 import { createMockResource } from '@intaqalab/utils/testing/core';
@@ -39,7 +41,10 @@ class PlanningShellStub {
   readonly mode = input<PlanningShellMode>('planning');
   readonly executedShotIds = input<ReadonlyArray<string>>([]);
   readonly forcedReadonly = input(false);
+  readonly sectionSaveAvailability = input<PlanningSectionSaveAvailability>({});
+  readonly isSavingPlanningChanges = input(false);
   readonly planningFormChanged = output<PlanningFormSnapshotEvent>();
+  readonly saveSection = output<PlanningSection>();
 }
 
 const mockTrial: TrialCreateModifyForm = {
@@ -78,7 +83,7 @@ const createdChange: PlanningChange = {
   newValue: 'Updated goal',
   status: 'DRAFT',
   requiresApproval: false,
-  requestClient: false,
+  requestedByClient: false,
   createdBy: 'user-1',
   createdAt: '2026-11-25T10:00:00Z',
   decidedBy: null,
@@ -187,10 +192,10 @@ describe('ModifyPlanningDialog', () => {
     for (const event of snapshots(goal, valid)) instance.onPlanningFormChanged(event);
   }
 
-  it('should load changes once on opening and embed planning shell in execution-modification mode', async () => {
+  it('should load changes on entering the Modifications tab', async () => {
     const { view } = await setup();
 
-    expect(service.load).toHaveBeenCalledExactlyOnceWith('trial-123');
+    expect(service.load).not.toHaveBeenCalled();
     expect(screen.getByTestId('planning-shell-stub')).toHaveTextContent('execution-modification');
     expect(screen.getByText('TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.TITLE_WITH_CODE')).toBeInTheDocument();
 
@@ -199,6 +204,9 @@ describe('ModifyPlanningDialog', () => {
     await tabs[1].select();
 
     expect(service.load).toHaveBeenCalledExactlyOnceWith('trial-123');
+    await tabs[0].select();
+    await tabs[1].select();
+    expect(service.load).toHaveBeenCalledTimes(2);
   });
 
   it('should show a load error with retry when fetching changes fails', async () => {
@@ -246,7 +254,7 @@ describe('ModifyPlanningDialog', () => {
     expect(service.create).not.toHaveBeenCalled();
   });
 
-  it('should keep shot forms locked until execution progress identifies executed shots', async () => {
+  it('should keep editors available while progress loads, then pass fired IDs to shot-level guards', async () => {
     const executionProgressReady = signal(false);
     const executedShotIds = signal<ReadonlyArray<string>>([]);
     const { view } = await setup({
@@ -256,7 +264,8 @@ describe('ModifyPlanningDialog', () => {
     });
     const instance = view.fixture.componentInstance;
 
-    expect(instance['isLocked']()).toBe(true);
+    expect(instance['isLocked']()).toBe(false);
+    expect(instance['canSave']()).toBe(false);
 
     executedShotIds.set(['shot-1']);
     executionProgressReady.set(true);
@@ -266,24 +275,22 @@ describe('ModifyPlanningDialog', () => {
     expect(instance['executedShotIds']()).toEqual(['shot-1']);
   });
 
-  it('should derive net changes from form snapshots and send wire string values', async () => {
+  it('should save valid section changes as DRAFT without applying them', async () => {
     const { view } = await setup();
     const instance = view.fixture.componentInstance;
     sendSnapshots(instance);
     view.fixture.detectChanges();
 
-    expect(screen.getByText('1')).toBeInTheDocument();
-    expect(instance['canSave']()).toBe(true);
+    expect(screen.queryByText('1')).not.toBeInTheDocument();
+    expect(instance['modifications']()).toEqual([]);
+    expect(instance['sectionSaveAvailability']()['general-data']).toBe(true);
     const changesStore = view.fixture.debugElement.injector.get(PlanningChangesStore);
     expect(changesStore.fireTrialId()).toBe('trial-123');
-    expect(changesStore.canSave()).toBe(true);
+    expect(changesStore.canSave()).toBe(false);
     expect(changesStore.savePhase()).toBe('idle');
 
     service.create.mockResolvedValue([createdChange]);
-    service.apply.mockResolvedValue([
-      { ...createdChange, status: 'ACCEPTED', decidedBy: 'user-1', decidedAt: '2026-11-25T10:01:00Z' },
-    ]);
-    await instance.onSaveChanges();
+    await instance.onSaveSection('general-data');
     expect(changesStore.error()).toBeNull();
 
     expect(service.create).toHaveBeenCalledWith('trial-123', {
@@ -298,27 +305,20 @@ describe('ModifyPlanningDialog', () => {
         },
       ],
     });
-    expect(service.apply).toHaveBeenCalledWith('trial-123', {
-      changes: [{ id: 'change-1', requiresApproval: false, requestClient: false }],
-    });
+    expect(service.apply).not.toHaveBeenCalled();
+    expect(changesStore.localChanges()).toEqual([]);
     expect(successMock).toHaveBeenCalledOnce();
     expect(closeMock).not.toHaveBeenCalled();
   });
 
-  it('should keep unsupported local changes visible and prevent them from being sent to the changes API', async () => {
+  it('should keep unsupported series changes visible and prevent them from being sent to the changes API', async () => {
     const { view } = await setup();
     const instance = view.fixture.componentInstance;
     sendSnapshots(instance, 'Initial goal');
     instance.onPlanningFormChanged({
-      section: 'measures',
-      baseline: {
-        series: [{ id: 'series-1', topografia: [{ id: 'measure-1', minLimit: 1 }] }],
-        seriesConfiguration: false,
-      },
-      current: {
-        series: [{ id: 'series-1', topografia: [{ id: 'measure-1', minLimit: 2 }] }],
-        seriesConfiguration: false,
-      },
+      section: 'series-and-shots',
+      baseline: [{ id: 'series-1', name: 'Initial series' }],
+      current: [{ id: 'series-1', name: 'Updated series' }],
       valid: true,
     });
     view.fixture.detectChanges();
@@ -332,15 +332,77 @@ describe('ModifyPlanningDialog', () => {
     expect(service.create).not.toHaveBeenCalled();
   });
 
-  it('should lock editing when the loaded changes contain a pending item', async () => {
+  it('should keep local planning edits available while pending changes prevent saving', async () => {
     resource._setValue([{ ...createdChange, id: 'pending-1', status: 'PENDING' }]);
     const { view } = await setup();
     const instance = view.fixture.componentInstance;
     sendSnapshots(instance);
     view.fixture.detectChanges();
 
-    expect(instance['isLocked']()).toBe(true);
+    expect(instance['isLocked']()).toBe(false);
     expect(instance['canSave']()).toBe(false);
+    expect(view.fixture.debugElement.injector.get(PlanningChangesStore).localChanges().length).toBeGreaterThan(0);
+  });
+
+  it('should allow local editing while execution progress loads and keep save disabled', async () => {
+    const data: ModifyPlanningDialogData = {
+      ...defaultDialogData,
+      executedShotIds: signal<ReadonlyArray<string>>([]),
+      executionProgressReady: signal(false),
+    };
+    const { view } = await setup(data);
+    const instance = view.fixture.componentInstance;
+    sendSnapshots(instance);
+    view.fixture.detectChanges();
+
+    expect(instance['isLocked']()).toBe(false);
+    expect(instance['canSave']()).toBe(false);
+    expect(view.fixture.debugElement.injector.get(PlanningChangesStore).localChanges().length).toBeGreaterThan(0);
+  });
+
+  it('should persist pending-shot changes but keep fired-shot changes local-only', async () => {
+    const pendingShotId = 'shot-pending';
+    const firedShotId = 'shot-fired';
+    const data: ModifyPlanningDialogData = {
+      ...defaultDialogData,
+      executedShotIds: signal<ReadonlyArray<string>>([firedShotId]),
+      executionProgressReady: signal(true),
+    };
+    const { view } = await setup(data);
+    const instance = view.fixture.componentInstance;
+    instance.onPlanningFormChanged({
+      section: 'shooting-conditions',
+      baseline: {
+        series: [
+          {
+            seriesId: 'series-1',
+            shots: [
+              { shotId: pendingShotId, elevation: 10 },
+              { shotId: firedShotId, elevation: 20 },
+            ],
+          },
+        ],
+      },
+      current: {
+        series: [
+          {
+            seriesId: 'series-1',
+            shots: [
+              { shotId: pendingShotId, elevation: 11 },
+              { shotId: firedShotId, elevation: 21 },
+            ],
+          },
+        ],
+      },
+      valid: true,
+    });
+
+    const changes = view.fixture.debugElement.injector.get(PlanningChangesStore).localChanges();
+    expect(changes.find((change) => change.resourceId === pendingShotId)).toMatchObject({ persistable: true });
+    expect(changes.find((change) => change.resourceId === firedShotId)).toMatchObject({
+      persistable: false,
+      localOnlyReason: 'EXECUTED_SHOT',
+    });
   });
 
   it('should request confirmation before discarding local form changes', async () => {

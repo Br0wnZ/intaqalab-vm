@@ -51,7 +51,7 @@ const createdChange: PlanningChange = {
   newValue: 'Updated goal',
   status: 'DRAFT',
   requiresApproval: false,
-  requestClient: false,
+  requestedByClient: false,
   createdBy: 'user-1',
   createdAt: '2026-11-25T10:00:00Z',
   decidedBy: null,
@@ -91,7 +91,7 @@ describe('PlanningChangesStore', () => {
     store.replaceSectionChanges('general-data', [readyChange], true);
 
     expect(store.isReady()).toBe(false);
-    expect(store.canEdit()).toBe(true);
+    expect(store.canPersistChanges()).toBe(true);
     expect(store.canSave()).toBe(false);
   });
 
@@ -144,13 +144,24 @@ describe('PlanningChangesStore', () => {
     );
   });
 
-  it('should create and apply a single typed change using the returned remote id', async () => {
+  it('should track local edits while pending changes continue to block persistence', () => {
+    service.resource._setValue([{ ...createdChange, status: 'PENDING' }]);
     markAllSectionsHydrated();
+
+    store.replaceSectionChanges('general-data', [readyChange], true);
+
+    expect(store.localChanges()).toEqual([readyChange]);
+    expect(store.canPersistChanges()).toBe(false);
+    expect(store.canSave()).toBe(false);
+  });
+
+  it('should create a section draft without applying it', async () => {
     store.replaceSectionChanges('general-data', [readyChange], true);
     service.create.mockResolvedValue([createdChange]);
-    service.apply.mockResolvedValue([{ ...createdChange, status: 'ACCEPTED', decidedBy: 'user-1' }]);
 
-    const result = await store.save();
+    expect(store.rows()).toEqual([]);
+    expect(store.canSaveSection('general-data')).toBe(true);
+    const result = await store.saveSection('general-data');
 
     expect(service.create).toHaveBeenCalledWith('trial-1', {
       changes: [
@@ -164,30 +175,36 @@ describe('PlanningChangesStore', () => {
         },
       ],
     });
-    expect(service.apply).toHaveBeenCalledWith('trial-1', {
-      changes: [{ id: 'change-1', requiresApproval: false, requestClient: false }],
-    });
-    expect(result?.acceptedCount).toBe(1);
+    expect(service.apply).not.toHaveBeenCalled();
+    expect(result).toEqual([createdChange]);
     expect(store.localChanges()).toEqual([]);
-    expect(service.reload).toHaveBeenCalledOnce();
+    expect(store.rows()).toEqual([]);
+  });
+
+  it('should enable section save only when that section has valid persistable changes', () => {
+    store.replaceSectionChanges('general-data', [readyChange], true);
+    store.replaceSectionChanges('armament', [{ ...readyChange, persistable: false, status: 'LOCAL_ONLY' }], true);
+
+    expect(store.canSaveSection('general-data')).toBe(true);
+    expect(store.canSaveSection('armament')).toBe(false);
   });
 
   it('should retry a failed apply without creating duplicate drafts', async () => {
     markAllSectionsHydrated();
-    store.replaceSectionChanges('general-data', [readyChange], true);
-    service.create.mockResolvedValue([createdChange]);
+    service.resource._setValue([createdChange]);
+    store.toggleRemoteApply('change-1', true);
     service.apply
       .mockRejectedValueOnce(new Error('Network error'))
       .mockResolvedValueOnce([{ ...createdChange, status: 'ACCEPTED', decidedBy: 'user-1' }]);
 
     expect(await store.save()).toBeNull();
     expect(store.savePhase()).toBe('recovery-required');
-    expect(service.create).toHaveBeenCalledOnce();
+    expect(service.create).not.toHaveBeenCalled();
 
     const result = await store.retryApply();
 
     expect(result?.acceptedCount).toBe(1);
-    expect(service.create).toHaveBeenCalledOnce();
+    expect(service.create).not.toHaveBeenCalled();
     expect(service.apply).toHaveBeenCalledTimes(2);
   });
 
@@ -196,30 +213,22 @@ describe('PlanningChangesStore', () => {
     markAllSectionsHydrated();
     store.toggleRemoteApply('change-1', true);
     store.updateClassification('change-1', 'solicita');
-    service.apply.mockResolvedValue([{ ...createdChange, status: 'PENDING', requestClient: true, decidedBy: null }]);
+    service.apply.mockResolvedValue([
+      { ...createdChange, status: 'PENDING', requestedByClient: true, decidedBy: null },
+    ]);
 
     expect(store.canSave()).toBe(true);
     const result = await store.save();
 
     expect(service.create).not.toHaveBeenCalled();
     expect(service.apply).toHaveBeenCalledWith('trial-1', {
-      changes: [{ id: 'change-1', requiresApproval: false, requestClient: true }],
+      changes: [{ id: 'change-1', requiresApproval: false, requestedByClient: true }],
     });
     expect(result?.pendingCount).toBe(1);
     expect(store.hasPendingChanges()).toBe(true);
   });
 
   it('should retain only unprocessed change ids after a partial apply response', async () => {
-    markAllSectionsHydrated();
-    const secondLocalChange: PlanningDetectedChange = {
-      ...readyChange,
-      id: 'PLANNING_INFO:trial-1:observations',
-      key: 'PLANNING_INFO:trial-1:observations',
-      field: 'observations',
-      parameter: 'observations',
-      previousValue: 'Old notes',
-      newValue: 'New notes',
-    };
     const secondCreatedChange: PlanningChange = {
       ...createdChange,
       id: 'change-2',
@@ -227,8 +236,10 @@ describe('PlanningChangesStore', () => {
       oldValue: 'Old notes',
       newValue: 'New notes',
     };
-    store.replaceSectionChanges('general-data', [readyChange, secondLocalChange], true);
-    service.create.mockResolvedValue([createdChange, secondCreatedChange]);
+    service.resource._setValue([createdChange, secondCreatedChange]);
+    markAllSectionsHydrated();
+    store.toggleRemoteApply('change-1', true);
+    store.toggleRemoteApply('change-2', true);
     service.apply
       .mockResolvedValueOnce([{ ...createdChange, status: 'ACCEPTED', decidedBy: 'user-1' }])
       .mockResolvedValueOnce([{ ...secondCreatedChange, status: 'ACCEPTED', decidedBy: 'user-1' }]);
@@ -236,15 +247,15 @@ describe('PlanningChangesStore', () => {
     await store.save();
 
     expect(store.savePhase()).toBe('recovery-required');
-    expect(store.createdChanges().map((change) => change.id)).toEqual(['change-2']);
-    expect(store.localChanges().map((change) => change.field)).toEqual(['observations']);
+    expect(store.createdRemoteChanges().map((change) => change.id)).toEqual(['change-2']);
+    expect(store.localChanges()).toEqual([]);
 
     const retried = await store.retryApply();
     expect(retried?.acceptedCount).toBe(1);
-    expect(service.create).toHaveBeenCalledOnce();
+    expect(service.create).not.toHaveBeenCalled();
     expect(service.apply).toHaveBeenCalledTimes(2);
     expect(service.apply).toHaveBeenLastCalledWith('trial-1', {
-      changes: [{ id: 'change-2', requiresApproval: false, requestClient: false }],
+      changes: [{ id: 'change-2', requiresApproval: false, requestedByClient: false }],
     });
   });
 });

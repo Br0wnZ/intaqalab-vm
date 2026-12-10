@@ -16,6 +16,7 @@ import { MAGNITUDE_OPTIONS } from '../utils/equipment-planning.utils';
 // ── Public Types ───────────────────────────────────────────────────────────────
 
 export const SELECT_ALL_SERIES_VALUE = '__ALL_SERIES__';
+export const MAX_WEIGHT_BALANCES_PER_SHOT = 4;
 
 export { MAGNITUDE_OPTIONS };
 
@@ -184,7 +185,7 @@ export const TAG_CONFIGS: TagConfig[] = [
     allowedRoles: [...ADMIN_ROLES, ...MUNITIONS_ROLES],
     fields: [
       { key: 'balanza', label: 'Balanza', sourceCategoryId: EquipmentTypeEnum.BALANCE, type: 'select' },
-      { key: 'municion', label: 'Munición', sourceCategoryId: 'municion', type: 'select' },
+      { key: 'municion', label: 'Munición', sourceCategoryId: EquipmentTypeEnum.MUNITION, type: 'select' },
     ],
   },
   {
@@ -225,6 +226,11 @@ export function apiToDialogFormat(apiGroups: EquipmentMeasurementGroupApi[]): Eq
         apiGroup.measurementGroup === EquipmentMagnitudeTagEnum.VIDEO_C
           ? sel.measureId
           : sel.magnitude) ?? null,
+      ...(apiGroup.measurementGroup === EquipmentMagnitudeTagEnum.PESOS &&
+      sel.categoryId === EquipmentTypeEnum.BALANCE &&
+      sel.munitionDenominationId !== undefined
+        ? { munitionDenominationId: sel.munitionDenominationId }
+        : {}),
       channel: sel.channel ?? null,
       series: sel.seriesIds ?? [],
       disparos: sel.shotIds ?? sel.shootIds ?? [],
@@ -264,7 +270,7 @@ export function hydrateFromInitialEquipments(
       const rowKey = JSON.stringify([
         [...series].sort(),
         [...disparos].sort(),
-        selection.magnitude ?? '',
+        selection.munitionDenominationId ?? selection.magnitude ?? '',
         selection.channel ?? '',
       ]);
       const assignmentRows = rowMap.get(rowKey) ?? [];
@@ -277,7 +283,14 @@ export function hydrateFromInitialEquipments(
         rows.push(rowData);
       }
       rowData.fieldValues[field.key] = selection.itemId;
-      if (selection.magnitude) {
+      if (
+        group.id === EquipmentMagnitudeTagEnum.PESOS &&
+        field.key === 'balanza' &&
+        selection.munitionDenominationId !== null &&
+        selection.munitionDenominationId !== undefined
+      ) {
+        rowData.fieldValues['municion'] = String(selection.munitionDenominationId);
+      } else if (selection.magnitude) {
         rowData.fieldValues['magnitud'] = selection.magnitude;
       }
       if (selection.channel !== null && selection.channel !== undefined) {
@@ -318,6 +331,7 @@ export function dialogStatesToApiFormat(tagStates: Record<string, TagTableState>
     for (const row of state.rows) {
       for (const field of tag.fields) {
         if (field.type !== 'select' || !field.sourceCategoryId) continue;
+        if (tagId === EquipmentMagnitudeTagEnum.PESOS && field.key === 'municion') continue;
 
         const itemId = row.fieldValues[field.key];
         if (!itemId) continue;
@@ -328,7 +342,14 @@ export function dialogStatesToApiFormat(tagStates: Record<string, TagTableState>
         selections.push({
           itemId,
           categoryId: sourceCategoryId,
-          magnitude: (row.fieldValues['magnitud'] as EquipmentMeasureMagnitude | undefined) ?? null,
+          ...(tagId === EquipmentMagnitudeTagEnum.PESOS && field.key === 'balanza'
+            ? {
+                ...(row.fieldValues['magnitud']
+                  ? { magnitude: row.fieldValues['magnitud'] as EquipmentMeasureMagnitude }
+                  : {}),
+                ...(row.fieldValues['municion'] ? { munitionDenominationId: row.fieldValues['municion'] } : {}),
+              }
+            : { magnitude: (row.fieldValues['magnitud'] as EquipmentMeasureMagnitude | undefined) ?? null }),
           channel: row.fieldValues['canal'] ? Number(row.fieldValues['canal']) : null,
           series: row.series,
           disparos: row.disparos,
@@ -383,4 +404,38 @@ export function hasIncompleteEquipmentRows(
       return false;
     }),
   );
+}
+
+export function getWeightBalanceAssignmentPairs(
+  row: Pick<TagRow, 'series' | 'disparos'>,
+  serieDisparoMap: Readonly<Record<string, readonly string[]>>,
+): Array<{ seriesId: string; shotId: string }> {
+  return row.series.flatMap((seriesId) => {
+    const plannedShots = serieDisparoMap[seriesId];
+    return row.disparos
+      .filter((shotId) => !plannedShots?.length || plannedShots.includes(shotId))
+      .map((shotId) => ({ seriesId, shotId }));
+  });
+}
+
+export function hasTooManyWeightBalances(
+  tagStates: Readonly<Record<string, TagTableState>>,
+  serieDisparoMap: Readonly<Record<string, readonly string[]>>,
+): boolean {
+  const balancesBySeriesShot = new Map<string, Set<string>>();
+  const weightRows = tagStates[EquipmentMagnitudeTagEnum.PESOS]?.rows ?? [];
+
+  for (const row of weightRows) {
+    const balanceId = row.fieldValues['balanza'];
+    if (!balanceId) continue;
+
+    for (const { seriesId, shotId } of getWeightBalanceAssignmentPairs(row, serieDisparoMap)) {
+      const key = JSON.stringify([seriesId, shotId]);
+      const balances = balancesBySeriesShot.get(key) ?? new Set<string>();
+      balances.add(balanceId);
+      balancesBySeriesShot.set(key, balances);
+    }
+  }
+
+  return [...balancesBySeriesShot.values()].some((balances) => balances.size > MAX_WEIGHT_BALANCES_PER_SHOT);
 }

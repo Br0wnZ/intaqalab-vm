@@ -115,6 +115,44 @@ describe('SeguridadWidget', () => {
     expect(fixture.componentInstance['isDirty']()).toBe(false);
   });
 
+  it('keeps unsaved camera configurations and observations isolated by shot', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const widget = fixture.componentInstance;
+
+    widget.onSerieSelected('series-a');
+    widget.onDisparoSelected('shot-a');
+    widget['formModel'].update((model) => ({
+      ...model,
+      blancoCamara: 'camera-a',
+      blancoGrabador: 'recorder-a',
+      blancoCanal: 'channel-a',
+      pruebaCamara: 'camera-test',
+      piqueCamara: 'camera-impact',
+    }));
+    widget['blancoTexto'].set('Shot A observation');
+    widget['pruebaTexto'].set('Shot A test');
+    widget['piqueTexto'].set('Shot A impact');
+    widget['onDraftChanged']();
+
+    widget.onDisparoSelected('shot-b');
+    expect(widget['formModel']().blancoCamara).toBeNull();
+    expect(widget['blancoTexto']()).toBeNull();
+
+    widget.onDisparoSelected('shot-a');
+    expect(widget['formModel']()).toMatchObject({
+      blancoCamara: 'camera-a',
+      blancoGrabador: 'recorder-a',
+      blancoCanal: 'channel-a',
+      pruebaCamara: 'camera-test',
+      piqueCamara: 'camera-impact',
+    });
+    expect(widget['blancoTexto']()).toBe('Shot A observation');
+    expect(widget['pruebaTexto']()).toBe('Shot A test');
+    expect(widget['piqueTexto']()).toBe('Shot A impact');
+    expect(store.seguridadShotDrafts()[JSON.stringify(['series-a', 'shot-a'])]?.draft.blanco.camara).toBe('camera-a');
+  });
+
   it('setCurrentShot does not throw', async () => {
     const { fixture } = await renderWidget();
     expect(() => fixture.componentInstance['setCurrentShot']()).not.toThrow();

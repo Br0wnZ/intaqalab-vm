@@ -1,4 +1,4 @@
-import { Component, type OnInit, computed, inject, signal } from '@angular/core';
+import { Component, type OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -7,6 +7,8 @@ import { injectTrialShots } from '@intaqalab/data-access-planning';
 import {
   FeaturePlanningGeneralDataShellComponent,
   type PlanningFormSnapshotEvent,
+  type PlanningSection,
+  type PlanningSectionSaveAvailability,
   type PlanningValueReferences,
 } from '@intaqalab/planning';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -60,7 +62,7 @@ import { PlanningChangeDetector } from './planning-change-detector';
       </header>
 
       <div class="flex-1 min-h-0 flex flex-col px-6 pb-4 overflow-hidden">
-        <mat-tab-group class="flex-1 min-h-0">
+        <mat-tab-group class="flex-1 min-h-0" (selectedTabChange)="onTabSelectionChange($event.index)">
           <mat-tab [label]="'TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.TAB_PLANNING' | translate">
             <div class="h-full min-w-0 overflow-y-auto pt-2">
               <inta-feature-planning-general-data-shell
@@ -69,6 +71,9 @@ import { PlanningChangeDetector } from './planning-change-detector';
                 [mode]="'execution-modification'"
                 [executedShotIds]="executedShotIds()"
                 [forcedReadonly]="isLocked()"
+                [sectionSaveAvailability]="sectionSaveAvailability()"
+                [isSavingPlanningChanges]="isSaving()"
+                (saveSection)="onSaveSection($event)"
                 (planningFormChanged)="onPlanningFormChanged($event)"
               />
             </div>
@@ -138,27 +143,71 @@ export class ModifyPlanningDialog implements OnInit {
   protected readonly modificationsCount = computed(() => this.modifications().length);
   protected readonly validationErrors = computed(() => this.#changesStore.validationErrors());
   protected readonly hasPendingModifications = computed(() => this.#changesStore.hasPendingChanges());
-  protected readonly isLocked = computed(
-    () =>
-      !this.#data.executionProgressReady() ||
-      !this.#changesStore.canEdit() ||
-      this.hasPendingModifications() ||
-      this.isSaving() ||
-      this.canRetry(),
-  );
+  // Keep editors available while progress loads; save stays gated until FIRED statuses are known.
+  protected readonly isLocked = computed(() => this.isSaving() || this.canRetry());
   protected readonly isSaving = computed(() => this.#changesStore.isSaving());
   protected readonly isLoading = computed(() => this.#changesStore.isLoading());
   protected readonly hasLoadError = computed(() => this.#changesStore.changesError() !== null);
-  protected readonly canSave = computed(() => this.#changesStore.canSave());
   protected readonly canRetry = computed(() => this.#changesStore.savePhase() === 'recovery-required');
+  protected readonly canSave = computed(
+    () => this.canRetry() || (this.#data.executionProgressReady() && this.#changesStore.canSave()),
+  );
+  protected readonly sectionSaveAvailability = computed<PlanningSectionSaveAvailability>(() => ({
+    'general-data': this.#data.executionProgressReady() && this.#changesStore.canSaveSection('general-data'),
+    'series-and-shots': this.#data.executionProgressReady() && this.#changesStore.canSaveSection('series-and-shots'),
+    'shooting-conditions':
+      this.#data.executionProgressReady() && this.#changesStore.canSaveSection('shooting-conditions'),
+    munitions: this.#data.executionProgressReady() && this.#changesStore.canSaveSection('munitions'),
+    armament: this.#data.executionProgressReady() && this.#changesStore.canSaveSection('armament'),
+    measures: this.#data.executionProgressReady() && this.#changesStore.canSaveSection('measures'),
+  }));
   protected readonly error = computed(() => this.#changesStore.error());
+
+  constructor() {
+    let previousExecutedShotKey = '';
+    effect(() => {
+      const executedShotIds = [...this.#data.executedShotIds()].sort();
+      const executedShotKey = executedShotIds.join('|');
+      if (executedShotKey === previousExecutedShotKey) return;
+      previousExecutedShotKey = executedShotKey;
+
+      untracked(() => {
+        const refreshedChanges = this.#changeDetector.refreshExecutionContext({
+          fireTrialId: this.#data.fireTrialId,
+          executedShotIds,
+        });
+        for (const [section, changes] of refreshedChanges) {
+          this.#changesStore.replaceSectionChanges(section, changes);
+        }
+      });
+    });
+  }
 
   reloadChanges(): void {
     this.#changesStore.reload();
   }
 
   ngOnInit(): void {
-    this.#changesStore.load(this.#data.fireTrialId);
+    this.#changesStore.initialize(this.#data.fireTrialId);
+  }
+
+  onTabSelectionChange(index: number): void {
+    if (index === 1) this.#changesStore.load(this.#data.fireTrialId);
+  }
+
+  async onSaveSection(section: PlanningSection): Promise<void> {
+    if (!this.#data.executionProgressReady()) return;
+    const response = await this.#changesStore.saveSection(section);
+    if (!response) {
+      if (this.#changesStore.error()) {
+        this.#toastr?.error(this.#translate.instant('TRIAL_EXECUTION.PLANNING_MODIFICATION.MESSAGES.SAVE_ERROR'));
+      }
+      return;
+    }
+
+    this.#changeDetector.rebaseSectionSnapshot(section);
+    this.#savedDuringSession.set(true);
+    this.#toastr?.success(this.#translate.instant('TRIAL_EXECUTION.PLANNING_MODIFICATION.MESSAGES.SAVE_SUCCESS'));
   }
 
   onPlanningFormChanged(event: PlanningFormSnapshotEvent): void {
@@ -179,6 +228,7 @@ export class ModifyPlanningDialog implements OnInit {
   }
 
   async onSaveChanges(): Promise<void> {
+    if (!this.canRetry() && !this.#data.executionProgressReady()) return;
     const response = this.canRetry() ? await this.#changesStore.retryApply() : await this.#changesStore.save();
     if (!response) {
       if (this.#changesStore.error()) {

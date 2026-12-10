@@ -10,6 +10,10 @@ import type {
 
 interface PiezoPressureIntroductionSlice {
   piezoPressureIntroduction: PiezoPressureIntroductionState;
+  piezoPressureDrafts: Record<
+    string,
+    Pick<PiezoPressureIntroductionState, 'piezoPressures' | 'differentialPressureData' | 'timesData'>
+  >;
 }
 
 const defaultPiezoPressures: ShotPiezoPressureItem[] = [
@@ -68,6 +72,7 @@ const defaultTimesData: ShotTimesData = {
 };
 
 const initialState: PiezoPressureIntroductionSlice = {
+  piezoPressureDrafts: {},
   piezoPressureIntroduction: {
     serie: null,
     disparo: null,
@@ -121,6 +126,19 @@ export function withPiezoPressureIntroduction() {
   return signalStoreFeature(
     withState(initialState),
     withMethods((store) => ({
+      /** Conserva en memoria el estado completo del disparo, incluidas todas las posiciones/equipos. */
+      cachePiezoPressureDraft(
+        key: string,
+        draft: Pick<PiezoPressureIntroductionState, 'piezoPressures' | 'differentialPressureData' | 'timesData'>,
+      ): void {
+        patchState(store, (state) => ({
+          piezoPressureDrafts: {
+            ...state.piezoPressureDrafts,
+            [key]: structuredClone(draft),
+          },
+        }));
+      },
+
       /** Actualiza los campos del widget Introducción datos presión piezoeléctrica */
       updatePiezoPressureIntroduction(updates: Partial<PiezoPressureIntroductionState>): void {
         patchState(store, (state) => ({

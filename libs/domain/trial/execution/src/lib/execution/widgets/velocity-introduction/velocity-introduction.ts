@@ -19,18 +19,19 @@ import { MatSelectModule } from '@angular/material/select';
 import { injectTrialShots } from '@intaqalab/data-access-planning';
 import { CadenceUnitEnum, MEASURE_UNIT_LABELS, MeasureUnitEnum, SpeedUnitEnum } from '@intaqalab/models';
 import { InputSelect, InputSelectInput, IntaIconComponent } from '@intaqalab/ui';
-import { LocaleDecimalInputDirective, createDirtyTracker } from '@intaqalab/utils';
+import { LocaleDecimalInputDirective, deepEqual } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { ExecutionStore } from '../../../+state/execution.store';
 import { EquipmentSelectionService, ShotVelocitiesService } from '../../../data-access';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
-import type { ShotVelocitiesResponse } from '../../models';
+import type { ShotVelocityItem } from '../../models';
 import { EquipmentTypeEnum } from '../../models';
 import type { WidgetFormState } from '../../models/execution-grid.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { FormTouchDirective } from '../directives/form-touch.directive';
+import { uniqueEquipmentSelectorOptions, zipEquipmentSelectionRows } from '../utils/equipment-selector-options';
 import { createSelectionGuard, shotSelectionKey } from '../utils/selection-guard';
 import {
   buildDisparoOptions,
@@ -45,9 +46,9 @@ import {
   type InputFieldValue,
   buildRadarAntenaCombinedValue,
   mapPlanningSeriesToOptions,
-  mapRemoteToVelocityState,
   mapShotStatusToEstadoDisparo,
   mapVelocityFormToRequest,
+  mapVelocityItemToState,
   numToField,
   parseNum,
   splitRadarAntenaCombinedValue,
@@ -146,6 +147,7 @@ interface DataFormModel {
           <mat-select
             [placeholder]="'TRIAL_EXECUTION.WIDGETS.VELOCITY_INTRODUCTION.RADAR_ANTENA_PLACEHOLDER' | translate"
             [formField]="dataForm.radarAntena"
+            (selectionChange)="onEquipmentSelected($event.value)"
           >
             @for (opt of radarAntenaOptions(); track opt.value) {
               <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
@@ -160,7 +162,7 @@ interface DataFormModel {
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.VELOCITY_INTRODUCTION.VELOCIDAD_PLACEHOLDER' | translate"
           [value]="velocidadField()"
           [readOnly]="readOnly()"
-          (valueChange)="velocidadField.set($event)"
+          (valueChange)="onVelocityChange($event)"
         >
           <input inputSelectInput libLocalDecimal [decimals]="2" />
         </ui-input-select>
@@ -175,7 +177,7 @@ interface DataFormModel {
             [placeholder]="'TRIAL_EXECUTION.WIDGETS.VELOCITY_INTRODUCTION.OBSERVACIONES_PLACEHOLDER' | translate"
             [disabled]="readOnly()"
             [value]="observacionesField() ?? ''"
-            (input)="observacionesField.set($any($event.target).value || null)"
+            (input)="onObservationsChange($any($event.target).value || null)"
           ></textarea>
         </mat-form-field>
 
@@ -188,7 +190,7 @@ interface DataFormModel {
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.VELOCITY_INTRODUCTION.VELOCIDAD_PLACEHOLDER' | translate"
           [value]="incertidumbreSoftwareField()"
           [readOnly]="readOnly()"
-          (valueChange)="incertidumbreSoftwareField.set($event)"
+          (valueChange)="onSoftwareUncertaintyChange($event)"
         >
           <input inputSelectInput libLocalDecimal [decimals]="2" />
         </ui-input-select>
@@ -200,7 +202,7 @@ interface DataFormModel {
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.VELOCITY_INTRODUCTION.PERDIDA_PLACEHOLDER' | translate"
           [value]="perdidaField()"
           [readOnly]="readOnly()"
-          (valueChange)="perdidaField.set($event)"
+          (valueChange)="onVelocityLossChange($event)"
         >
           <input inputSelectInput libLocalDecimal [decimals]="2" />
         </ui-input-select>
@@ -239,6 +241,12 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
   readonly #lastLoadedActiveSelection = signal<string | null>(null);
   readonly #itemsByCategory = signal<Record<string, Array<{ id: string; label: string }>>>({});
   readonly #initialVelocityEquipments = injectInitialVelocityEquipments();
+  readonly #activeEquipmentValue = signal<string | null>(
+    buildRadarAntenaCombinedValue(
+      this.#store.velocityIntroduction().radarDoppler,
+      this.#store.velocityIntroduction().antena,
+    ),
+  );
 
   constructor() {
     super();
@@ -305,7 +313,7 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
   );
 
   /**
-   * Opciones combinadas Radar / Antena: producto cartesiano de los items cargados desde la API.
+   * Opciones combinadas Radar / Antena: equipos emparejados por configuración de origen.
    * Formato de valor: "radarId|antennaId"
    */
   protected readonly radarAntenaOptions = computed(() => {
@@ -315,33 +323,48 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
     const selections = this.#initialVelocityEquipments().filter(
       (selection) => selection.seriesIds?.includes(serie) && selection.shotIds?.includes(disparo),
     );
-    const radarIds = new Set(
-      selections
-        .filter((selection) => selection.categoryId === EquipmentTypeEnum.DOPPLER_RADAR)
-        .map((selection) => String(selection.equipmentItemId)),
-    );
-    const antennaIds = new Set(
-      selections
-        .filter((selection) => selection.categoryId === EquipmentTypeEnum.ANTENNA)
-        .map((selection) => String(selection.equipmentItemId)),
-    );
-    const radares = (this.#itemsByCategory()[EquipmentTypeEnum.DOPPLER_RADAR] ?? []).filter((item) =>
-      radarIds.has(item.id),
-    );
-    const antenas = (this.#itemsByCategory()[EquipmentTypeEnum.ANTENNA] ?? []).filter((item) =>
-      antennaIds.has(item.id),
-    );
+    const itemsByCategory = this.#itemsByCategory();
+    const radares = selections
+      .filter((selection) => selection.categoryId === EquipmentTypeEnum.DOPPLER_RADAR)
+      .map((selection) => {
+        const itemId = String(selection.equipmentItemId);
+        return (itemsByCategory[EquipmentTypeEnum.DOPPLER_RADAR] ?? []).find((item) => item.id === itemId) ?? null;
+      });
+    const antenas = selections
+      .filter((selection) => selection.categoryId === EquipmentTypeEnum.ANTENNA)
+      .map((selection) => {
+        const itemId = String(selection.equipmentItemId);
+        return (itemsByCategory[EquipmentTypeEnum.ANTENNA] ?? []).find((item) => item.id === itemId) ?? null;
+      });
     const result: Array<{ value: string; label: string }> = [];
-    for (const radar of radares) {
-      for (const antena of antenas) {
-        // En el loop los IDs son siempre strings no-nulos provenientes de la API
-        result.push({
-          value: buildRadarAntenaCombinedValue(radar.id, antena.id) as string,
-          label: `${radar.label} / ${antena.label}`,
-        });
-      }
+    for (const [radar, antena] of zipEquipmentSelectionRows([radares, antenas])) {
+      if (!radar || !antena) continue;
+      const value = buildRadarAntenaCombinedValue(radar.id, antena.id);
+      if (!value) continue;
+      result.push({ value, label: `${radar.label} / ${antena.label}` });
     }
-    return result;
+
+    const configurations = this.#getCurrentShotConfigurations();
+    const configuredOptions = configurations.flatMap((configuration) => {
+      const radarId =
+        configuration.radarDopplerId === undefined || configuration.radarDopplerId === null
+          ? null
+          : String(configuration.radarDopplerId);
+      const antennaId =
+        configuration.antennaId === undefined || configuration.antennaId === null
+          ? null
+          : String(configuration.antennaId);
+      const value = buildRadarAntenaCombinedValue(radarId, antennaId);
+      if (!value) return [];
+
+      const radarLabel =
+        (itemsByCategory[EquipmentTypeEnum.DOPPLER_RADAR] ?? []).find((item) => item.id === radarId)?.label ?? radarId;
+      const antennaLabel =
+        (itemsByCategory[EquipmentTypeEnum.ANTENNA] ?? []).find((item) => item.id === antennaId)?.label ?? antennaId;
+      return [{ value, label: `${radarLabel} / ${antennaLabel}` }];
+    });
+
+    return uniqueEquipmentSelectorOptions([...configuredOptions, ...result]);
   });
 
   protected readonly selectedSeriesProgress = computed(() => {
@@ -423,20 +446,24 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
   protected readonly cadenciaNumeric = computed<number | null>(() => parseNum(this.cadenciaField()));
   protected readonly observacionesField = signal<string | null>(this.#store.velocityIntroduction().observaciones);
 
-  // ── Snapshot for dirty tracking (selectores serie/disparo excluidos) ───────
-  // Solo comparación por valor contra el último snapshot guardado: el patch
-  // del formulario tras el GET no debe marcar dirty, solo la interacción
-  // del usuario que cambia valores.
-  readonly #dirtyTracker = createDirtyTracker(() => ({
-    radarAntena: this.dataFormModel().radarAntena,
-    velocidad: this.velocidadField(),
-    incertidumbreSoftware: this.incertidumbreSoftwareField(),
-    perdida: this.perdidaField(),
-    cadencia: this.cadenciaField(),
-    observaciones: this.observacionesField(),
-  }));
+  // ── Dirty state comparado contra snapshots remotos por disparo ─────────────
+  protected readonly currentConfigurationsByShot = computed(() => {
+    const configurations = { ...this.#store.velocityIntroductionConfigurationsByShot() };
+    const { serie, disparo } = this.selectorFormModel();
+    const item = this.#buildCurrentConfiguration();
+    if (serie && disparo && item) {
+      const key = this.#shotKey(serie, disparo);
+      configurations[key] = this.#upsertConfiguration(configurations[key] ?? [], item);
+    }
+    return configurations;
+  });
 
-  protected readonly isDirty = this.#dirtyTracker.isDirty;
+  protected readonly isDirty = computed(() => {
+    const baseline = this.#store.velocityIntroductionBaselineByShot();
+    return Object.entries(this.currentConfigurationsByShot()).some(
+      ([key, configurations]) => Object.hasOwn(baseline, key) && !deepEqual(configurations, baseline[key]),
+    );
+  });
 
   // ── FormWidget implementation ──────────────────────────────────────────────
   protected readonly touchRef = viewChild('touch', { read: FormTouchDirective });
@@ -450,11 +477,13 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
   }));
 
   onSerieSelected(serie: string | null): void {
+    this.#persistCurrentConfiguration();
     this.selectorFormModel.update((current) => ({ ...current, serie }));
     this.#setSelection(serie, this.disparoOptions()[0]?.value ?? null);
   }
 
   onDisparoSelected(disparo: string | null): void {
+    this.#persistCurrentConfiguration();
     const current = this.selectorFormModel();
     this.selectorFormModel.set({
       ...current,
@@ -469,6 +498,7 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
     const serie = this.#store.activeSerieId() ?? this.selectorFormModel().serie;
     const disparo = this.#store.activeShotId() ?? this.selectorFormModel().disparo;
 
+    this.#persistCurrentConfiguration();
     this.#setSelection(serie, disparo);
   }
 
@@ -486,6 +516,34 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
   onCadenciaChange(value: string): void {
     const trimmed = value?.trim();
     this.cadenciaField.set(trimmed ? { value: trimmed, unit: CadenceUnitEnum.SPM } : null);
+    this.#persistCurrentConfiguration();
+  }
+
+  onEquipmentSelected(value: string | null): void {
+    this.#persistCurrentConfiguration();
+    this.#activeEquipmentValue.set(value);
+    this.dataFormModel.set({ radarAntena: value });
+    this.#applySelectedConfiguration(this.#getCurrentShotConfigurations(), value);
+  }
+
+  onVelocityChange(value: InputFieldValue): void {
+    this.velocidadField.set(value);
+    this.#persistCurrentConfiguration();
+  }
+
+  onSoftwareUncertaintyChange(value: InputFieldValue): void {
+    this.incertidumbreSoftwareField.set(value);
+    this.#persistCurrentConfiguration();
+  }
+
+  onVelocityLossChange(value: InputFieldValue): void {
+    this.perdidaField.set(value);
+    this.#persistCurrentConfiguration();
+  }
+
+  onObservationsChange(value: string | null): void {
+    this.observacionesField.set(value);
+    this.#persistCurrentConfiguration();
   }
 
   enableHistoricalEdit(): void {
@@ -493,19 +551,12 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
   }
 
   resetForm(): void {
-    const stored = this.#store.velocityIntroduction();
-    this.selectorFormModel.set({ serie: stored.serie, disparo: stored.disparo });
-    this.dataFormModel.set({
-      radarAntena: buildRadarAntenaCombinedValue(stored.radarDoppler, stored.antena),
-    });
-    this.velocidadField.set(numToField(stored.velocidad, stored.velocidadUnit || SpeedUnitEnum.M_S));
-    this.incertidumbreSoftwareField.set(
-      numToField(stored.incertidumbreSoftware, stored.incertidumbreSoftwareUnit || SpeedUnitEnum.M_S),
-    );
-    this.perdidaField.set(numToField(stored.perdida, stored.perdidaUnit || SpeedUnitEnum.M_S));
-    this.cadenciaField.set(numToField(stored.cadencia, stored.cadenciaUnit || CadenceUnitEnum.SPM));
-    this.observacionesField.set(stored.observaciones);
-    this.#syncSnapshot();
+    const { serie, disparo } = this.selectorFormModel();
+    if (!serie || !disparo) return;
+    const key = this.#shotKey(serie, disparo);
+    const baseline = this.#store.velocityIntroductionBaselineByShot()[key] ?? [];
+    this.#store.setVelocityIntroductionConfigurations(serie, disparo, baseline);
+    this.#applySelectedConfiguration(baseline, this.#activeEquipmentValue());
   }
 
   async saveForm(): Promise<void> {
@@ -513,65 +564,44 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
       return;
     }
 
-    const { serie, disparo } = this.selectorFormModel();
-    const { radarAntena } = this.dataFormModel();
-    const { radarId, antennaId } = splitRadarAntenaCombinedValue(radarAntena);
+    this.#persistCurrentConfiguration();
     const fireTrialId = this.#store.fireTrialId();
+    if (!fireTrialId) return;
 
-    const initialVelocity = parseNum(this.velocidadField());
-    const initialVelocityUnit = (this.velocidadField()?.unit as SpeedUnitEnum) || SpeedUnitEnum.M_S;
-    const softwareUncertainty = parseNum(this.incertidumbreSoftwareField());
-    const softwareUncertaintyUnit = (this.incertidumbreSoftwareField()?.unit as SpeedUnitEnum) || SpeedUnitEnum.M_S;
-    const velocityLoss = parseNum(this.perdidaField());
-    const velocityLossUnit = (this.perdidaField()?.unit as SpeedUnitEnum) || SpeedUnitEnum.M_S;
-    const cadence = parseNum(this.cadenciaField());
-    const cadenceUnit = (this.cadenciaField()?.unit as CadenceUnitEnum) || CadenceUnitEnum.SPM;
-    const observaciones = this.observacionesField();
+    const baseline = this.#store.velocityIntroductionBaselineByShot();
+    const dirtyShots = Object.entries(this.currentConfigurationsByShot()).filter(
+      ([key, configurations]) => Object.hasOwn(baseline, key) && !deepEqual(configurations, baseline[key]),
+    );
 
-    this.#store.updateVelocityIntroduction({
-      serie,
-      disparo,
-      radarDoppler: radarId,
-      antena: antennaId,
-      velocidad: initialVelocity,
-      velocidadUnit: initialVelocityUnit,
-      incertidumbreSoftware: softwareUncertainty,
-      incertidumbreSoftwareUnit: softwareUncertaintyUnit,
-      perdida: velocityLoss,
-      perdidaUnit: velocityLossUnit,
-      cadencia: cadence,
-      cadenciaUnit: cadenceUnit,
-      observaciones,
-      estadoDisparo: this.estadoDisparo(),
-    });
+    for (const [key, configurations] of dirtyShots) {
+      const selection = this.#selectionFromKey(key);
+      if (!selection) continue;
 
-    if (fireTrialId && serie && disparo) {
-      const payload = mapVelocityFormToRequest({
-        radarAntena,
-        initialVelocity,
-        initialVelocityUnit,
-        softwareUncertainty,
-        softwareUncertaintyUnit,
-        velocityLoss,
-        velocityLossUnit,
-        cadence,
-        cadenceUnit,
-        observations: observaciones,
-      });
       try {
-        await this.#shotVelocitiesService.updateShotVelocity(fireTrialId, serie, disparo, payload);
-        this.#syncSnapshot();
+        const response = await this.#shotVelocitiesService.updateShotVelocity(
+          fireTrialId,
+          selection.serie,
+          selection.disparo,
+          configurations,
+        );
+        this.#store.setVelocityIntroductionSavedConfigurations(selection.serie, selection.disparo, response.velocities);
       } catch (error) {
         console.error('Failed to save shot velocity', error);
         throw error;
       }
-    } else {
-      this.#syncSnapshot();
     }
-  }
 
-  #syncSnapshot(): void {
-    this.#dirtyTracker.syncSnapshot();
+    const currentItem = this.#buildCurrentConfiguration();
+    if (currentItem) {
+      this.#store.updateVelocityIntroduction(
+        mapVelocityItemToState(
+          currentItem,
+          this.selectorFormModel().serie,
+          this.selectorFormModel().disparo,
+          this.estadoDisparo(),
+        ),
+      );
+    }
   }
 
   async #loadSelectedShotData(): Promise<void> {
@@ -584,17 +614,26 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
       return;
     }
 
+    const cached = this.#store.getVelocityIntroductionConfigurations(serie, disparo);
+    if (cached !== null) {
+      this.#applySelectedConfiguration(cached, this.#activeEquipmentValue(), true);
+      return;
+    }
+
     try {
       const response = await this.#shotVelocitiesService.fetchShotVelocities(fireTrialId, serie, disparo);
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
-      this.#applyRemoteShotData(response);
+      this.#store.cacheVelocityIntroductionConfigurations(serie, disparo, response.velocities ?? []);
+      const configurations = this.#store.getVelocityIntroductionConfigurations(serie, disparo) ?? [];
+      this.#applySelectedConfiguration(configurations, this.#activeEquipmentValue(), true);
     } catch {
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
-      this.#applyRemoteShotData({ velocities: [] });
+      this.#store.setVelocityIntroductionBaseline(serie, disparo, []);
+      this.#applySelectedConfiguration([], this.#activeEquipmentValue());
     }
   }
 
@@ -606,20 +645,126 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
     });
   }
 
-  #applyRemoteShotData(response: ShotVelocitiesResponse): void {
+  #shotKey(serie: string, disparo: string): string {
+    return JSON.stringify([serie, disparo]);
+  }
+
+  #selectionFromKey(key: string): { serie: string; disparo: string } | null {
+    try {
+      const parsed: unknown = JSON.parse(key);
+      if (
+        Array.isArray(parsed) &&
+        parsed.length === 2 &&
+        typeof parsed[0] === 'string' &&
+        typeof parsed[1] === 'string'
+      ) {
+        return { serie: parsed[0], disparo: parsed[1] };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  #getCurrentShotConfigurations(): ShotVelocityItem[] {
     const { serie, disparo } = this.selectorFormModel();
-    const currentRadarAntena = this.dataFormModel().radarAntena;
-    const currentSplit = splitRadarAntenaCombinedValue(currentRadarAntena);
-    const nextState = mapRemoteToVelocityState(response, serie, disparo, this.estadoDisparo(), {
-      radarDoppler: currentSplit.radarId,
-      antena: currentSplit.antennaId,
+    return serie && disparo ? (this.#store.getVelocityIntroductionConfigurations(serie, disparo) ?? []) : [];
+  }
+
+  #buildCurrentConfiguration(): ShotVelocityItem | null {
+    const radarAntena = this.#activeEquipmentValue();
+    if (!radarAntena) return null;
+
+    const item = mapVelocityFormToRequest({
+      radarAntena,
+      initialVelocity: parseNum(this.velocidadField()),
+      initialVelocityUnit: (this.velocidadField()?.unit as SpeedUnitEnum) || SpeedUnitEnum.M_S,
+      softwareUncertainty: parseNum(this.incertidumbreSoftwareField()),
+      softwareUncertaintyUnit: (this.incertidumbreSoftwareField()?.unit as SpeedUnitEnum) || SpeedUnitEnum.M_S,
+      velocityLoss: parseNum(this.perdidaField()),
+      velocityLossUnit: (this.perdidaField()?.unit as SpeedUnitEnum) || SpeedUnitEnum.M_S,
+      cadence: parseNum(this.cadenciaField()),
+      cadenceUnit: (this.cadenciaField()?.unit as CadenceUnitEnum) || CadenceUnitEnum.SPM,
+      observations: this.observacionesField(),
+    })[0];
+
+    if (
+      item?.radarDopplerId === undefined ||
+      item.radarDopplerId === null ||
+      item.antennaId === undefined ||
+      item.antennaId === null
+    ) {
+      return null;
+    }
+
+    const { serie, disparo } = this.selectorFormModel();
+    const existing =
+      serie && disparo
+        ? this.#getCurrentShotConfigurations().some(
+            (configuration) =>
+              configuration.radarDopplerId === item.radarDopplerId && configuration.antennaId === item.antennaId,
+          )
+        : false;
+    const hasValues =
+      item.initialVelocity !== null ||
+      item.softwareUncertainty !== null ||
+      item.velocityLoss !== null ||
+      item.cadence !== null ||
+      Boolean(item.observations);
+
+    return existing || hasValues ? item : null;
+  }
+
+  #upsertConfiguration(configurations: ShotVelocityItem[], item: ShotVelocityItem): ShotVelocityItem[] {
+    const index = configurations.findIndex(
+      (configuration) =>
+        configuration.radarDopplerId === item.radarDopplerId && configuration.antennaId === item.antennaId,
+    );
+    if (index === -1) return [...configurations, item];
+    return configurations.map((configuration, currentIndex) => (currentIndex === index ? item : configuration));
+  }
+
+  #persistCurrentConfiguration(): void {
+    const { serie, disparo } = this.selectorFormModel();
+    const item = this.#buildCurrentConfiguration();
+    if (!serie || !disparo || !item) return;
+
+    this.#store.upsertVelocityIntroductionConfiguration(serie, disparo, item);
+  }
+
+  #applySelectedConfiguration(
+    configurations: ShotVelocityItem[],
+    requestedEquipment: string | null,
+    selectFirstWhenMissing = false,
+  ): void {
+    const { serie, disparo } = this.selectorFormModel();
+    const selectedConfiguration =
+      configurations.find(
+        (item) =>
+          buildRadarAntenaCombinedValue(
+            item.radarDopplerId === undefined || item.radarDopplerId === null ? null : String(item.radarDopplerId),
+            item.antennaId === undefined || item.antennaId === null ? null : String(item.antennaId),
+          ) === requestedEquipment,
+      ) ?? (selectFirstWhenMissing ? configurations[0] : undefined);
+    const equipmentValue = selectedConfiguration
+      ? buildRadarAntenaCombinedValue(
+          selectedConfiguration.radarDopplerId === undefined || selectedConfiguration.radarDopplerId === null
+            ? null
+            : String(selectedConfiguration.radarDopplerId),
+          selectedConfiguration.antennaId === undefined || selectedConfiguration.antennaId === null
+            ? null
+            : String(selectedConfiguration.antennaId),
+        )
+      : requestedEquipment;
+    const equipmentIds = splitRadarAntenaCombinedValue(equipmentValue);
+    const nextState = mapVelocityItemToState(selectedConfiguration, serie, disparo, this.estadoDisparo(), {
+      radarDoppler: equipmentIds.radarId,
+      antena: equipmentIds.antennaId,
     });
 
+    this.#activeEquipmentValue.set(equipmentValue);
+    this.dataFormModel.set({ radarAntena: equipmentValue });
     this.#store.updateVelocityIntroduction(nextState);
-
-    this.dataFormModel.set({
-      radarAntena: buildRadarAntenaCombinedValue(nextState.radarDoppler ?? null, nextState.antena ?? null),
-    });
     this.velocidadField.set(numToField(nextState.velocidad ?? null, nextState.velocidadUnit || SpeedUnitEnum.M_S));
     this.incertidumbreSoftwareField.set(
       numToField(nextState.incertidumbreSoftware ?? null, nextState.incertidumbreSoftwareUnit || SpeedUnitEnum.M_S),
@@ -627,7 +772,5 @@ export class VelocityIntroduction extends BaseFormWidgetComponent {
     this.perdidaField.set(numToField(nextState.perdida ?? null, nextState.perdidaUnit || SpeedUnitEnum.M_S));
     this.cadenciaField.set(numToField(nextState.cadencia ?? null, nextState.cadenciaUnit || CadenceUnitEnum.SPM));
     this.observacionesField.set(nextState.observaciones ?? null);
-
-    this.#syncSnapshot();
   }
 }

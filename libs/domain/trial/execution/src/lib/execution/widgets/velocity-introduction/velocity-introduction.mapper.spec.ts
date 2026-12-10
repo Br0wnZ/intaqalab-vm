@@ -1,7 +1,7 @@
 import { CadenceUnitEnum, SpeedUnitEnum } from '@intaqalab/models';
 import { describe, expect, it } from 'vitest';
 
-import type { ShotVelocitiesResponse } from '../../../services/execution.service';
+import type { ShotVelocitiesResponse } from '../../models';
 import {
   buildRadarAntenaCombinedValue,
   deepClone,
@@ -172,6 +172,24 @@ describe('velocity-introduction.mapper', () => {
         observaciones: null,
         estadoDisparo: 'EN_CURSO',
       });
+    });
+
+    it('maps values belonging to selected equipment when GET contains multiple items', () => {
+      const response: ShotVelocitiesResponse = {
+        velocities: [
+          { radarDopplerId: 1, antennaId: 4, initialVelocity: 850 },
+          { radarDopplerId: 2, antennaId: 5, initialVelocity: 900 },
+        ],
+      };
+
+      const result = mapRemoteToVelocityState(response, 'serie-1', 'shot-1', 'EN_CURSO', {
+        radarDoppler: '2',
+        antena: '5',
+      });
+
+      expect(result.radarDoppler).toBe('2');
+      expect(result.antena).toBe('5');
+      expect(result.velocidad).toBe(900);
     });
   });
 

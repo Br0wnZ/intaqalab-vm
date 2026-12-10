@@ -8,7 +8,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { injectTrialShots } from '@intaqalab/data-access-planning';
 import { InputSelect, IntaIconComponent } from '@intaqalab/ui';
-import { LocaleDecimalInputDirective, NoNegativeValuesDirective } from '@intaqalab/utils';
+import { LocaleDecimalInputDirective, NoNegativeValuesDirective, deepEqual } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
 
 import type { TopographyIntroductionState } from '../../../+state/execution.store';
@@ -128,6 +128,7 @@ interface TopographyFormModel {
           <mat-select
             [placeholder]="'TRIAL_EXECUTION.WIDGETS.TOPOGRAPHY_INTRODUCTION.EQUIPO_PLACEHOLDER' | translate"
             [formField]="selectForm.equipo"
+            (selectionChange)="onEquipmentSelected($event.value)"
           >
             @for (opt of equipoOptions(); track opt.value) {
               <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
@@ -140,7 +141,7 @@ interface TopographyFormModel {
           [label]="'TRIAL_EXECUTION.WIDGETS.TOPOGRAPHY_INTRODUCTION.TIEMPO_VUELO_LABEL' | translate"
           [opciones]="sOptions"
           [value]="tiempoVueloField()"
-          (valueChange)="tiempoVueloField.set($event)"
+          (valueChange)="onFlightTimeChange($event)"
         />
 
         <!-- Tiempo iluminación -->
@@ -148,7 +149,7 @@ interface TopographyFormModel {
           [label]="'TRIAL_EXECUTION.WIDGETS.TOPOGRAPHY_INTRODUCTION.TIEMPO_ILUMINACION_LABEL' | translate"
           [opciones]="sOptions"
           [value]="tiempoIluminacionField()"
-          (valueChange)="tiempoIluminacionField.set($event)"
+          (valueChange)="onIlluminationTimeChange($event)"
         />
 
         <!-- Observaciones (row-span-2) -->
@@ -197,6 +198,11 @@ export class TopographyIntroductionWidget extends BaseFormWidgetComponent {
   readonly #selectionKey = computed(() => shotSelectionKey(this.formModel().serie, this.formModel().disparo));
   readonly #selectionGuard = createSelectionGuard(() => this.#selectionKey());
   readonly #lastLoadedActiveSelection = signal<string | null>(null);
+  readonly #activeEquipment = signal<string | null>(this.#store.topographyIntroduction().equipo);
+  readonly #activeShotSelection = signal({
+    serie: this.#store.topographyIntroduction().serie,
+    disparo: this.#store.topographyIntroduction().disparo,
+  });
 
   protected readonly sOptions = [{ value: 's', label: 's' }];
 
@@ -235,6 +241,11 @@ export class TopographyIntroductionWidget extends BaseFormWidgetComponent {
     disparo: this.#store.topographyIntroduction().disparo,
     equipo: this.#store.topographyIntroduction().equipo,
   });
+  readonly #currentEquipmentKey = computed(() => {
+    const { serie, disparo } = this.#activeShotSelection();
+    const equipo = this.#activeEquipment();
+    return serie && disparo && equipo ? this.#equipmentDraftKey(serie, disparo, equipo) : null;
+  });
   protected readonly selectForm = form(this.formModel);
   protected readonly shotLock = injectShotFormLock(() => ({
     serie: this.formModel().serie,
@@ -256,23 +267,12 @@ export class TopographyIntroductionWidget extends BaseFormWidgetComponent {
   );
   protected readonly observacionesField = signal<string | null>(this.#store.topographyIntroduction().observaciones);
 
-  // ── Snapshot for dirty tracking ────────────────────────────────────────────
-  readonly #savedSnapshot = signal({
-    tiempoVuelo: this.tiempoVueloField(),
-    tiempoIluminacion: this.tiempoIluminacionField(),
-    numeroEstelaHumo: this.numeroEstelaHumoField(),
-    observaciones: this.observacionesField(),
-  });
-
+  // Selectores son navegación; dirty compara configuración visible con baseline remota.
   protected readonly isDirty = computed(() => {
-    if (this.selectForm().dirty()) return true;
-    const snap = this.#savedSnapshot();
-    return (
-      JSON.stringify(this.tiempoVueloField()) !== JSON.stringify(snap.tiempoVuelo) ||
-      JSON.stringify(this.tiempoIluminacionField()) !== JSON.stringify(snap.tiempoIluminacion) ||
-      this.numeroEstelaHumoField() !== snap.numeroEstelaHumo ||
-      this.observacionesField() !== snap.observaciones
-    );
+    const key = this.#currentEquipmentKey();
+    if (!key) return false;
+    const entry = this.#store.topographyEquipmentDrafts()[key];
+    return !deepEqual(this.#currentConfiguration(), this.#normalizeConfiguration(entry?.baseline, null));
   });
 
   // ── Estado del disparo ─────────────────────────────────────────────────────
@@ -343,32 +343,55 @@ export class TopographyIntroductionWidget extends BaseFormWidgetComponent {
   }
 
   onSerieSelected(serie: string | null): void {
+    this.#persistCurrentConfiguration();
     this.formModel.update((m) => ({ ...m, serie }));
     this.#setSelection(serie, this.disparoOptions()?.[0]?.value ?? null);
   }
 
   onDisparoSelected(disparo: string | null): void {
+    this.#persistCurrentConfiguration();
     this.formModel.update((m) => ({ ...m, disparo }));
+    this.#activeShotSelection.set({ serie: this.formModel().serie, disparo });
     this.#store.updateTopographyIntroduction({ disparo });
     void this.#loadSelectedShotData();
+  }
+
+  onEquipmentSelected(equipo: string | null): void {
+    this.#persistCurrentConfiguration();
+    this.#activeEquipment.set(equipo);
+    this.#applySelectedConfiguration(equipo, this.#findEquipmentDraft(equipo)?.draft);
+  }
+
+  onFlightTimeChange(value: InputFieldValue): void {
+    this.tiempoVueloField.set(value);
+    this.#persistCurrentConfiguration();
+  }
+
+  onIlluminationTimeChange(value: InputFieldValue): void {
+    this.tiempoIluminacionField.set(value);
+    this.#persistCurrentConfiguration();
   }
 
   onObservacionesInput(event: Event): void {
     const input = event.target as HTMLTextAreaElement | null;
     this.observacionesField.set(input?.value || null);
+    this.#persistCurrentConfiguration();
   }
 
   onNumeroEstelaHumoInput(event: Event): void {
     const input = event.target as HTMLInputElement | null;
     this.numeroEstelaHumoField.set(input?.value ? Number(input.value) : null);
+    this.#persistCurrentConfiguration();
   }
 
   #setSelection(serie: string | null, disparo: string | null): void {
+    this.#persistCurrentConfiguration();
     this.formModel.update((m) => ({
       ...m,
       serie,
       disparo,
     }));
+    this.#activeShotSelection.set({ serie, disparo });
     this.#store.updateTopographyIntroduction({ serie, disparo });
     void this.#loadSelectedShotData();
   }
@@ -383,6 +406,12 @@ export class TopographyIntroductionWidget extends BaseFormWidgetComponent {
       return;
     }
 
+    const draft = this.#findEquipmentDraft(this.#activeEquipment());
+    if (draft) {
+      this.#applySelectedConfiguration(this.#activeEquipment(), draft.draft);
+      return;
+    }
+
     try {
       const response = await this.#shotTopographyService.fetchShotTopography(fireTrialId, serie, disparo);
       if (!ticket.isFresh(selectionKey)) {
@@ -393,6 +422,7 @@ export class TopographyIntroductionWidget extends BaseFormWidgetComponent {
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
+      this.#applySelectedConfiguration(this.#activeEquipment(), undefined);
     }
   }
 
@@ -400,24 +430,19 @@ export class TopographyIntroductionWidget extends BaseFormWidgetComponent {
     const remote = mapRemoteToTopographyState(response);
     if (Object.keys(remote).length === 0) return;
 
-    this.#store.updateTopographyIntroduction(remote);
+    const equipo = remote.equipo ?? this.#activeEquipment();
+    if (equipo) {
+      this.#store.cacheTopographyEquipmentDraft(
+        this.#equipmentDraftKey(this.#activeShotSelection().serie, this.#activeShotSelection().disparo, equipo),
+        remote,
+      );
+      const cached = this.#findEquipmentDraft(equipo);
+      this.#activeEquipment.set(equipo);
+      this.#applySelectedConfiguration(equipo, cached?.draft ?? remote);
+      return;
+    }
 
-    if (remote.equipo !== undefined) {
-      this.formModel.update((m) => ({ ...m, equipo: remote.equipo ?? null }));
-    }
-    if (remote.tiempoVuelo !== undefined) {
-      this.tiempoVueloField.set(numToField(remote.tiempoVuelo, remote.tiempoVueloUnit ?? 's'));
-    }
-    if (remote.tiempoIluminacion !== undefined) {
-      this.tiempoIluminacionField.set(numToField(remote.tiempoIluminacion, remote.tiempoIluminacionUnit ?? 's'));
-    }
-    if (remote.numeroEstelaHumo !== undefined) {
-      this.numeroEstelaHumoField.set(remote.numeroEstelaHumo ?? null);
-    }
-    if (remote.observaciones !== undefined) {
-      this.observacionesField.set(remote.observaciones ?? null);
-    }
-    this.#syncSnapshot();
+    this.#applySelectedConfiguration(equipo, remote);
   }
 
   setCurrentShot(): void {
@@ -429,16 +454,16 @@ export class TopographyIntroductionWidget extends BaseFormWidgetComponent {
 
   resetForm(): void {
     const stored = this.#store.topographyIntroduction();
+    this.#persistCurrentConfiguration();
     this.formModel.set({
       serie: stored.serie,
       disparo: stored.disparo,
       equipo: stored.equipo,
     });
-    this.tiempoVueloField.set(numToField(stored.tiempoVuelo, stored.tiempoVueloUnit));
-    this.tiempoIluminacionField.set(numToField(stored.tiempoIluminacion, stored.tiempoIluminacionUnit));
-    this.numeroEstelaHumoField.set(stored.numeroEstelaHumo);
-    this.observacionesField.set(stored.observaciones);
-    this.#syncSnapshot();
+    this.#activeShotSelection.set({ serie: stored.serie, disparo: stored.disparo });
+    this.#activeEquipment.set(stored.equipo);
+    const baseline = this.#findEquipmentDraft(stored.equipo)?.baseline;
+    this.#applySelectedConfiguration(stored.equipo, baseline ?? undefined);
     this.shotLock.lock();
   }
 
@@ -446,41 +471,80 @@ export class TopographyIntroductionWidget extends BaseFormWidgetComponent {
     if (this.shotLock.readOnly()) {
       return;
     }
-    const { serie, disparo, equipo } = this.formModel();
-    const tiempoVuelo = parseNum(this.tiempoVueloField());
-    const tiempoIluminacion = parseNum(this.tiempoIluminacionField());
-    const numeroEstelaHumo = this.numeroEstelaHumoField();
-    const observaciones = this.observacionesField();
-
-    const updates: Partial<TopographyIntroductionState> = {
-      serie,
-      disparo,
-      equipo,
-      tiempoVuelo,
-      tiempoVueloUnit: this.tiempoVueloField()?.unit ?? 's',
-      tiempoIluminacion,
-      tiempoIluminacionUnit: this.tiempoIluminacionField()?.unit ?? 's',
-      numeroEstelaHumo,
-      observaciones,
-    };
+    const { serie, disparo } = this.formModel();
+    const updates = this.#currentConfiguration();
+    const equipo = this.#activeEquipment();
+    this.#persistCurrentConfiguration();
     this.#store.updateTopographyIntroduction(updates);
 
     const fireTrialId = this.#store.fireTrialId();
     if (fireTrialId && serie && disparo) {
       const payload = mapTopographyStateToRequest(updates);
-      await this.#shotTopographyService.updateShotTopography(fireTrialId, serie, disparo, payload);
+      const response = await this.#shotTopographyService.updateShotTopography(fireTrialId, serie, disparo, payload);
+      const saved = mapRemoteToTopographyState(response);
+      const savedConfiguration = Object.keys(saved).length > 0 ? saved : updates;
+      const key = equipo ? this.#equipmentDraftKey(serie, disparo, equipo) : null;
+      if (key) this.#store.saveTopographyEquipmentDraft(key, savedConfiguration);
+      this.#applySelectedConfiguration(equipo, savedConfiguration);
     }
 
-    this.#syncSnapshot();
     this.shotLock.lock();
   }
 
-  #syncSnapshot(): void {
-    this.#savedSnapshot.set({
-      tiempoVuelo: this.tiempoVueloField(),
-      tiempoIluminacion: this.tiempoIluminacionField(),
+  #equipmentDraftKey(serie: string | null, disparo: string | null, equipo: string | null): string {
+    return JSON.stringify([serie, disparo, equipo]);
+  }
+
+  #findEquipmentDraft(equipo: string | null) {
+    const { serie, disparo } = this.#activeShotSelection();
+    if (!serie || !disparo || !equipo) return null;
+    return this.#store.topographyEquipmentDrafts()[this.#equipmentDraftKey(serie, disparo, equipo)] ?? null;
+  }
+
+  #currentConfiguration(): Partial<TopographyIntroductionState> {
+    return {
+      equipo: this.#activeEquipment(),
+      tiempoVuelo: parseNum(this.tiempoVueloField()),
+      tiempoVueloUnit: this.tiempoVueloField()?.unit ?? 's',
+      tiempoIluminacion: parseNum(this.tiempoIluminacionField()),
+      tiempoIluminacionUnit: this.tiempoIluminacionField()?.unit ?? 's',
       numeroEstelaHumo: this.numeroEstelaHumoField(),
       observaciones: this.observacionesField(),
-    });
+    };
+  }
+
+  #normalizeConfiguration(
+    configuration: Partial<TopographyIntroductionState> | null | undefined,
+    equipo: string | null,
+  ) {
+    return {
+      equipo: configuration?.equipo ?? equipo,
+      tiempoVuelo: configuration?.tiempoVuelo ?? null,
+      tiempoVueloUnit: configuration?.tiempoVueloUnit ?? 's',
+      tiempoIluminacion: configuration?.tiempoIluminacion ?? null,
+      tiempoIluminacionUnit: configuration?.tiempoIluminacionUnit ?? 's',
+      numeroEstelaHumo: configuration?.numeroEstelaHumo ?? null,
+      observaciones: configuration?.observaciones ?? null,
+    };
+  }
+
+  #applySelectedConfiguration(
+    equipo: string | null,
+    configuration: Partial<TopographyIntroductionState> | undefined,
+  ): void {
+    const normalized = this.#normalizeConfiguration(configuration, equipo);
+    this.#activeEquipment.set(equipo);
+    this.formModel.update((current) => ({ ...current, equipo }));
+    this.tiempoVueloField.set(numToField(normalized.tiempoVuelo, normalized.tiempoVueloUnit));
+    this.tiempoIluminacionField.set(numToField(normalized.tiempoIluminacion, normalized.tiempoIluminacionUnit));
+    this.numeroEstelaHumoField.set(normalized.numeroEstelaHumo);
+    this.observacionesField.set(normalized.observaciones);
+    this.#store.updateTopographyIntroduction(normalized);
+  }
+
+  #persistCurrentConfiguration(): void {
+    const key = this.#currentEquipmentKey();
+    if (!key || !this.#activeEquipment()) return;
+    this.#store.updateTopographyEquipmentDraft(key, this.#currentConfiguration());
   }
 }

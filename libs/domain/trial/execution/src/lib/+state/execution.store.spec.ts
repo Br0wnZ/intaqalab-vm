@@ -30,6 +30,22 @@ describe('ExecutionStore (composición de features)', () => {
     expect(store).toBeTruthy();
   });
 
+  it('caches velocity configurations per shot without overwriting local drafts', () => {
+    const remoteItem = { radarDopplerId: 1, antennaId: 4, initialVelocity: 850 };
+    const remote = [remoteItem];
+    store.cacheVelocityIntroductionConfigurations('series-1', 'shot-1', remote);
+    expect(store.getVelocityIntroductionConfigurations('series-1', 'shot-1')).toEqual(remote);
+    expect(store.velocityIntroductionBaselineByShot()[JSON.stringify(['series-1', 'shot-1'])]).toEqual(remote);
+
+    const draft = { ...remoteItem, initialVelocity: 900 };
+    store.upsertVelocityIntroductionConfiguration('series-1', 'shot-1', draft);
+    store.cacheVelocityIntroductionConfigurations('series-1', 'shot-1', [{ ...draft, initialVelocity: 700 }]);
+
+    expect(store.getVelocityIntroductionConfigurations('series-1', 'shot-1')).toEqual([draft]);
+    expect(store.velocityIntroductionBaselineByShot()[JSON.stringify(['series-1', 'shot-1'])]).toEqual(remote);
+    expect(store.getVelocityIntroductionConfigurations('series-2', 'shot-1')).toBeNull();
+  });
+
   it('expone el slice de general-data y su método de escritura', () => {
     store.setFireTrialId('trial-1');
     expect(store.fireTrialId()).toBe('trial-1');
@@ -139,7 +155,6 @@ describe('ExecutionStore (composición de features)', () => {
         selections: [
           {
             equipmentItemId: 1,
-            equipmentDenominationId: 1,
             categoryId: EquipmentTypeEnum.HIGH_SPEED_CAMERA,
             measureId: 'planned-video-av-measure',
             channel: 1,
@@ -153,12 +168,56 @@ describe('ExecutionStore (composición de features)', () => {
         selections: [
           {
             equipmentItemId: 2,
-            equipmentDenominationId: 2,
             categoryId: EquipmentTypeEnum.CONVENTIONAL_CAMERA,
             measureId: 'planned-video-c-measure',
             channel: 2,
             seriesIds: ['series-1'],
             shotIds: ['shot-2'],
+          },
+        ],
+      },
+    ]);
+    putRequest.flush(null);
+    TestBed.tick();
+  });
+
+  it('sends the planned munition denomination in munitionDenominationId on Balance selections', () => {
+    const http = TestBed.inject(HttpTestingController);
+    store.setFireTrialId('trial-1');
+    TestBed.tick();
+    http.expectOne((request) => request.method === 'GET' && request.url.includes('/equipment-selection')).flush([]);
+
+    store.updateEquipmentSelections([
+      {
+        id: EquipmentMagnitudeTagEnum.PESOS,
+        selections: [
+          {
+            itemId: '4547',
+            categoryId: EquipmentTypeEnum.BALANCE,
+            munitionDenominationId: 'planned-munition-denomination-01',
+            channel: null,
+            series: ['series-1'],
+            disparos: ['shot-1'],
+          },
+        ],
+      },
+    ]);
+    TestBed.tick();
+
+    const putRequest = http.expectOne(
+      (request) => request.method === 'PUT' && request.url.includes('/equipment-selection'),
+    );
+    expect(putRequest.request.body).toEqual([
+      {
+        measurementGroup: EquipmentMagnitudeTagEnum.PESOS,
+        selections: [
+          {
+            equipmentItemId: 4547,
+            categoryId: EquipmentTypeEnum.BALANCE,
+            munitionDenominationId: 'planned-munition-denomination-01',
+            channel: null,
+            seriesIds: ['series-1'],
+            shotIds: ['shot-1'],
           },
         ],
       },

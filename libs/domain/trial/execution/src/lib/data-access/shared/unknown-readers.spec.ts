@@ -79,6 +79,13 @@ describe('unknown-readers', () => {
       expect(readNestedId('   ')).toBeNull();
     });
 
+    it('resolves numeric IDs in direct and nested references', () => {
+      expect(readNestedId(4)).toBe('4');
+      expect(readNestedId({ id: 4 })).toBe('4');
+      expect(readNestedId({ id: { value: 4 } })).toBe('4');
+      expect(readNestedId({ value: 4 })).toBe('4');
+    });
+
     it('resolves { value: "uuid-123" }', () => {
       expect(readNestedId({ value: 'uuid-123' })).toBe('uuid-123');
     });

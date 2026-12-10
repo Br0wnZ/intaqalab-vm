@@ -28,6 +28,7 @@ const CHANGE_RESOURCE_TYPES = new Set<PlanningChangeResourceType>([
   'MUNITION',
   'MUNITION_COMPONENT',
   'ARMAMENT',
+  'SERIES_MEASURE',
 ]);
 
 function parseCreateChange(value: unknown): CreatePlanningChange | null {
@@ -36,20 +37,36 @@ function parseCreateChange(value: unknown): CreatePlanningChange | null {
   if (
     typeof record['resourceType'] !== 'string' ||
     !CHANGE_RESOURCE_TYPES.has(record['resourceType'] as PlanningChangeResourceType) ||
-    typeof record['resourceId'] !== 'string' ||
-    typeof record['field'] !== 'string' ||
-    record['operation'] !== 'UPDATE' ||
+    !['UPDATE', 'ADD', 'DELETE'].includes(String(record['operation'])) ||
+    !('newValue' in record) ||
     !(record['newValue'] === null || typeof record['newValue'] === 'string') ||
-    (record['oldValue'] !== undefined && !(record['oldValue'] === null || typeof record['oldValue'] === 'string'))
+    (record['oldValue'] !== undefined && !(record['oldValue'] === null || typeof record['oldValue'] === 'string')) ||
+    (record['resourceId'] !== undefined &&
+      !(record['resourceId'] === null || typeof record['resourceId'] === 'string')) ||
+    (record['seriesId'] !== undefined && !(record['seriesId'] === null || typeof record['seriesId'] === 'string')) ||
+    (record['field'] !== undefined && !(record['field'] === null || typeof record['field'] === 'string')) ||
+    (record['operation'] !== 'UPDATE' && record['resourceType'] !== 'SERIES_MEASURE') ||
+    (record['operation'] === 'UPDATE' &&
+      (typeof record['resourceId'] !== 'string' || typeof record['field'] !== 'string')) ||
+    (record['operation'] === 'ADD' &&
+      (typeof record['seriesId'] !== 'string' ||
+        typeof record['newValue'] !== 'string' ||
+        (record['resourceId'] !== undefined && record['resourceId'] !== null) ||
+        record['oldValue'] !== null)) ||
+    (record['operation'] === 'DELETE' &&
+      (typeof record['resourceId'] !== 'string' || record['newValue'] !== null || record['oldValue'] !== null))
   ) {
     return null;
   }
 
   return {
     resourceType: record['resourceType'] as PlanningChangeResourceType,
-    resourceId: record['resourceId'],
-    field: record['field'],
-    operation: 'UPDATE',
+    ...(typeof record['resourceId'] === 'string' || record['resourceId'] === null
+      ? { resourceId: record['resourceId'] }
+      : {}),
+    ...(typeof record['seriesId'] === 'string' || record['seriesId'] === null ? { seriesId: record['seriesId'] } : {}),
+    ...(typeof record['field'] === 'string' || record['field'] === null ? { field: record['field'] } : {}),
+    operation: record['operation'] as CreatePlanningChange['operation'],
     oldValue: record['oldValue'] as string | null | undefined,
     newValue: record['newValue'],
   };
@@ -268,8 +285,14 @@ planningModificationsRouter.post('/:centerId/fire-trials/:fireTrialId/planning/c
     return;
   }
 
-  const body = req.body as { changes?: Array<{ id: string; requiresApproval: boolean; requestClient: boolean }> };
-  if (!body || !Array.isArray(body.changes) || body.changes.length === 0) {
+  const body: unknown = req.body;
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    Array.isArray(body) ||
+    !Array.isArray((body as Record<string, unknown>)['changes']) ||
+    ((body as Record<string, unknown>)['changes'] as unknown[]).length === 0
+  ) {
     res.status(400).json({
       title: 'Bad Request',
       status: 400,
@@ -278,16 +301,29 @@ planningModificationsRouter.post('/:centerId/fire-trials/:fireTrialId/planning/c
     return;
   }
 
-  const hasInvalidItem = body.changes.some((c) => c.requiresApproval && c.requestClient);
+  const changes = (body as { changes: unknown[] }).changes;
+  const hasInvalidItem = changes.some((change) => {
+    if (typeof change !== 'object' || change === null || Array.isArray(change)) return true;
+    const item = change as Record<string, unknown>;
+    return (
+      typeof item['id'] !== 'string' ||
+      typeof item['requiresApproval'] !== 'boolean' ||
+      typeof item['requestedByClient'] !== 'boolean' ||
+      (item['requiresApproval'] === true && item['requestedByClient'] === true)
+    );
+  });
   if (hasInvalidItem) {
     res.status(400).json({
       title: 'Bad Request',
       status: 400,
-      detail: 'requiresApproval and requestClient cannot both be true',
+      detail: 'requiresApproval and requestedByClient cannot both be true',
     });
     return;
   }
 
-  const applied = applyPlanningChanges(req.params['fireTrialId'], body.changes);
+  const applyItems = changes.map(
+    (item) => item as { id: string; requiresApproval: boolean; requestedByClient: boolean },
+  );
+  const applied = applyPlanningChanges(req.params['fireTrialId'], applyItems);
   res.status(200).json(applied);
 });

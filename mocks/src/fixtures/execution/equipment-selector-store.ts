@@ -25,7 +25,9 @@ export interface EquipmentSelectionApiItem {
   equipmentItemId: number;
   equipmentDenominationId?: number;
   categoryId: EquipmentTypeEnum;
-  magnitude?: 'ATTACK' | 'RECOIL' | null;
+  magnitude?: string | null;
+  measureId?: string | null;
+  munitionDenominationId?: string | null;
   channel?: number | null;
   seriesIds?: string[];
   shotIds?: string[];
@@ -81,6 +83,10 @@ function cloneEquipmentSelection(selection: EquipmentSelectionApiItem): Equipmen
     equipmentDenominationId: itemId,
     categoryId: selection.categoryId,
     magnitude: selection.magnitude ?? null,
+    ...(selection.measureId !== undefined ? { measureId: selection.measureId } : {}),
+    ...(selection.munitionDenominationId !== undefined
+      ? { munitionDenominationId: selection.munitionDenominationId }
+      : {}),
     channel: selection.channel ?? null,
     seriesIds: selection.seriesIds ? [...selection.seriesIds] : undefined,
     shotIds: selection.shotIds ? [...selection.shotIds] : undefined,

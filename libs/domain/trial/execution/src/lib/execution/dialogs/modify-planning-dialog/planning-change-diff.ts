@@ -18,10 +18,12 @@ interface ChangeDescriptor {
   identity: string;
   resourceType: PlanningChangeResourceType | null;
   resourceId: string | null;
+  seriesId?: string | null;
   field: string;
   parameter: string;
   previousValue: PlanningChangeValue;
   newValue: PlanningChangeValue;
+  serializedNewValue?: string;
   affectedShots: ReadonlyArray<string>;
   operation?: 'UPDATE' | 'ADD' | 'REMOVE';
   persistable?: boolean;
@@ -194,6 +196,7 @@ function apiFieldIsSupported(resourceType: PlanningChangeResourceType, field: st
       'lifeUsefulPercentage',
       'observations',
     ]),
+    SERIES_MEASURE: new Set(['measureUnit', 'minLimit', 'maxLimit', 'deviation']),
   };
 
   return allowed[resourceType].has(field);
@@ -206,6 +209,7 @@ function addFieldDiff(
     identity: string;
     resourceType: PlanningChangeResourceType | null;
     resourceId: string | null;
+    seriesId?: string | null;
     field: string;
     parameter?: string;
     previousValue: unknown;
@@ -235,6 +239,7 @@ function addFieldDiff(
     identity: `${options.section}::${options.identity}::${options.field}`,
     resourceType,
     resourceId: options.resourceId,
+    seriesId: options.seriesId ?? null,
     field: options.field,
     parameter: options.parameter ?? options.field,
     previousValue,
@@ -283,12 +288,14 @@ function createDetectedChanges(
       section,
       resourceType: change.resourceType,
       resourceId: change.resourceId,
+      seriesId: change.seriesId ?? null,
       field: change.field,
       parameter: change.parameter,
       operation,
       action,
       previousValue: change.previousValue,
       newValue: change.newValue,
+      serializedNewValue: change.serializedNewValue,
       affectedShots: [...change.affectedShots],
       persistable: change.persistable === true,
       status: change.persistable === true ? 'READY' : 'LOCAL_ONLY',
@@ -746,12 +753,13 @@ function measureChanges(baseline: unknown, current: unknown): ChangeDescriptor[]
   const categories = ['topografia', 'municiones', 'armamento', 'balistica'];
   const collect = (source: unknown, target: Map<string, UnknownRecord>): void => {
     for (const serie of array(source)) {
-      const serieId = string(record(serie)['id']) ?? 'unknown-series';
+      const serieId = string(record(serie)['id']);
+      if (!serieId) continue;
       for (const category of categories) {
         for (const measure of array(record(serie)[category])) {
           const item = record(measure);
           const measureId = string(item['id']);
-          if (measureId) target.set(measureId, { ...item, serieId, category });
+          if (measureId) target.set(`${serieId}:${measureId}`, { ...item, measureId, serieId, category });
         }
       }
     }
@@ -760,31 +768,57 @@ function measureChanges(baseline: unknown, current: unknown): ChangeDescriptor[]
   collect(record(current)['series'] ?? current, newMeasures);
   const changes: ChangeDescriptor[] = [];
 
-  for (const measureId of new Set([...oldMeasures.keys(), ...newMeasures.keys()])) {
-    const previous = oldMeasures.get(measureId);
-    const next = newMeasures.get(measureId);
+  for (const measureIdentity of new Set([...oldMeasures.keys(), ...newMeasures.keys()])) {
+    const previous = oldMeasures.get(measureIdentity);
+    const next = newMeasures.get(measureIdentity);
+    const measure = next ?? previous;
+    if (!measure) continue;
+    const measureId = String(measure['measureId']);
+    const seriesId = String(measure['serieId']);
     if (!previous || !next) {
-      makeAddedOrRemovedChange(
-        changes,
-        'measures',
-        `MEASURE:${measureId}`,
-        'Medida',
-        next ?? previous,
-        previous ? 'REMOVE' : 'ADD',
-      );
+      const operation = previous ? 'REMOVE' : 'ADD';
+      const category = String(measure['category']);
+      const measureTypeByCategory: Readonly<Record<string, string>> = {
+        topografia: 'TOPOGRAPHY',
+        municiones: 'MUNITIONS',
+        armamento: 'ARMAMENT',
+        balistica: 'BALLISTICS',
+      };
+      const measurePayload = {
+        measureId,
+        type: measureTypeByCategory[category] ?? category.toUpperCase(),
+        ...(measure['measureUnit'] !== undefined ? { measureUnit: measure['measureUnit'] } : {}),
+        ...(measure['minLimit'] !== undefined ? { minLimit: measure['minLimit'] } : {}),
+        ...(measure['maxLimit'] !== undefined ? { maxLimit: measure['maxLimit'] } : {}),
+        ...(measure['deviation'] !== undefined ? { deviation: measure['deviation'] } : {}),
+      };
+      changes.push({
+        identity: `measures::${seriesId}:${measureId}::${operation}`,
+        resourceType: 'SERIES_MEASURE',
+        resourceId: operation === 'ADD' ? null : measureId,
+        seriesId,
+        field: 'measure',
+        parameter: 'Medida',
+        previousValue: null,
+        newValue: operation === 'ADD' ? (string(measure['name']) ?? measureId) : null,
+        serializedNewValue: operation === 'ADD' ? JSON.stringify(measurePayload) : undefined,
+        affectedShots: [],
+        operation,
+        persistable: true,
+      });
       continue;
     }
     for (const field of ['measureUnit', 'minLimit', 'maxLimit', 'deviation']) {
       addFieldDiff(changes, {
         section: 'measures',
-        identity: `MEASURE:${measureId}`,
-        resourceType: null,
+        identity: `SERIES_MEASURE:${measureId}`,
+        resourceType: 'SERIES_MEASURE',
         resourceId: measureId,
+        seriesId,
         field,
         parameter: `${String(next['category'])}.${field}`,
         previousValue: previous[field],
         newValue: next[field],
-        allowPersistence: false,
       });
     }
   }

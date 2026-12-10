@@ -10,7 +10,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { FormField, disabled, form } from '@angular/forms/signals';
+import { FormField, disabled, form, required } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -19,13 +19,14 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { getArmamentByShotId, injectTrialShots } from '@intaqalab/data-access-planning';
-import { IntaIconComponent } from '@intaqalab/ui';
-import { createDirtyTracker } from '@intaqalab/utils';
+import { ErrorState, IntaIconComponent, Skeleton } from '@intaqalab/ui';
+import { RangePipe, deepEqual } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { ExecutionStore } from '../../../+state/execution.store';
 import { ArmamentCatalogService, ShotArmamentService } from '../../../data-access';
+import type { ShotArmamentRequest } from '../../../execution/models/armament.models';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import type { ArmamentEquipmentDenomination, ArmamentEquipmentItem, PlanningArmamentResponse } from '../../models';
 import type { WidgetFormState } from '../../models/execution-grid.models';
@@ -47,9 +48,7 @@ interface ArmamentIntroductionSelectForm {
   serie: string | null;
   disparo: string | null;
   arma: string | null;
-  serieArma: string | null;
   tubo: string | null;
-  serieTubo: string | null;
   observations: string;
 }
 
@@ -67,7 +66,10 @@ interface ArmamentIntroductionSelectForm {
     MatSelectModule,
     MatTooltipModule,
     TranslatePipe,
+    ErrorState,
     IntaIconComponent,
+    Skeleton,
+    RangePipe,
   ],
   template: `
     <div class="h-full rounded-2xl bg-white px-4 py-2 flex flex-col gap-3 overflow-hidden">
@@ -137,89 +139,133 @@ interface ArmamentIntroductionSelectForm {
         </span>
       </div>
 
-      <div
-        intaFormTouch
-        class="grid grid-cols-4 gap-3 min-h-0 content-start"
-        [intaReadonlyContent]="shotLock.readOnly()"
-        #touch="intaFormTouch"
-      >
-        <!-- Arma -->
-        <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.ARMA_LABEL' | translate }}</mat-label>
-          <mat-select
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.ARMA_PLACEHOLDER' | translate"
-            [value]="plannedArmaOptions()[0]?.value ?? null"
+      @if (shotDataViewState() === 'loading') {
+        <div
+          role="status"
+          aria-busy="true"
+          class="grid grid-cols-4 gap-3 min-h-0 content-start"
+          [attr.aria-label]="'COMMONS.LOADING' | translate"
+        >
+          @for (field of 6 | range; track field) {
+            <div aria-hidden="true" class="flex flex-col gap-1.5">
+              <ui-skeleton variant="text" width="42%" animation="wave" />
+              <ui-skeleton variant="rectangle" height="40px" animation="wave" />
+            </div>
+          }
+          <div aria-hidden="true" class="col-span-2 flex flex-col gap-1.5">
+            <ui-skeleton variant="text" width="35%" animation="wave" />
+            <ui-skeleton variant="rectangle" height="40px" animation="wave" />
+          </div>
+        </div>
+      } @else if (shotDataViewState() === 'error') {
+        <div class="flex-1 min-h-0 flex items-center justify-center">
+          <ui-error-state
+            [title]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.ERROR_TITLE' | translate"
+            [message]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.ERROR_DETAIL' | translate"
           >
-            @for (opt of plannedArmaOptions(); track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+            <button mat-stroked-button type="button" (click)="loadSelectedShotData()">
+              {{ 'COMMONS.RETRY' | translate }}
+            </button>
+          </ui-error-state>
+        </div>
+      } @else {
+        <div
+          intaFormTouch
+          class="grid grid-cols-4 gap-3 min-h-0 content-start"
+          [intaReadonlyContent]="shotLock.readOnly()"
+          #touch="intaFormTouch"
+        >
+          <!-- Arma -->
+          <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
+            <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.ARMA_LABEL' | translate }}</mat-label>
+            <mat-select
+              [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.ARMA_PLACEHOLDER' | translate"
+              [value]="plannedArmaOptions()[0]?.value ?? null"
+            >
+              @for (opt of plannedArmaOptions(); track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <!-- Nº serie del arma -->
+          <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
+            <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_ARMA_LABEL' | translate }}</mat-label>
+            <mat-select
+              id="armament-weapon-serial"
+              [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_ARMA_LABEL' | translate"
+              [formField]="selectForm.arma"
+              (selectionChange)="onWeaponSelected($event.value)"
+            >
+              @for (opt of weaponSerialOptions(); track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+            @if (selectForm.arma().touched() && selectForm.arma().invalid()) {
+              <mat-error>
+                {{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_ARMA_REQUIRED' | translate }}
+              </mat-error>
             }
-          </mat-select>
-        </mat-form-field>
+          </mat-form-field>
 
-        <!-- Nº serie del arma -->
-        <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_ARMA_LABEL' | translate }}</mat-label>
-          <mat-select
-            id="armament-weapon-serial"
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_ARMA_LABEL' | translate"
-            [formField]="selectForm.arma"
-          >
-            @for (opt of weaponSerialOptions(); track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+          <!-- Tubo -->
+          <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
+            <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.TUBO_LABEL' | translate }}</mat-label>
+            <mat-select
+              [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.TUBO_PLACEHOLDER' | translate"
+              [value]="plannedTuboOptions()[0]?.value ?? null"
+              [disabled]="tubeDisabled()"
+            >
+              @for (opt of plannedTuboOptions(); track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <!-- Nº serie del tubo -->
+          <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
+            <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_TUBO_LABEL' | translate }}</mat-label>
+            <mat-select
+              id="armament-tube-serial"
+              [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_TUBO_LABEL' | translate"
+              [formField]="selectForm.tubo"
+              (selectionChange)="onTubeSelected($event.value)"
+            >
+              @for (opt of tubeSerialOptions(); track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+            @if (selectForm.tubo().touched() && selectForm.tubo().invalid()) {
+              <mat-error>
+                {{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_TUBO_REQUIRED' | translate }}
+              </mat-error>
             }
-          </mat-select>
-        </mat-form-field>
+          </mat-form-field>
 
-        <!-- Tubo -->
-        <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.TUBO_LABEL' | translate }}</mat-label>
-          <mat-select
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.TUBO_PLACEHOLDER' | translate"
-            [value]="plannedTuboOptions()[0]?.value ?? null"
-            [disabled]="tubeDisabled()"
-          >
-            @for (opt of plannedTuboOptions(); track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
+          <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
+            <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.INSTRUMENTED_LABEL' | translate }}</mat-label>
+            <input id="armament-instrumented" matInput readonly [value]="instrumentedLabel() | translate" />
+          </mat-form-field>
 
-        <!-- Nº serie del tubo -->
-        <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_TUBO_LABEL' | translate }}</mat-label>
-          <mat-select
-            id="armament-tube-serial"
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_TUBO_LABEL' | translate"
-            [formField]="selectForm.tubo"
-          >
-            @for (opt of tubeSerialOptions(); track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
+          <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
+            <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.USEFUL_LIFE_LABEL' | translate }}</mat-label>
+            <input id="armament-useful-life" matInput readonly [value]="usefulLifeLabel()" />
+          </mat-form-field>
 
-        <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.INSTRUMENTED_LABEL' | translate }}</mat-label>
-          <input id="armament-instrumented" matInput readonly [value]="instrumentedLabel() | translate" />
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.USEFUL_LIFE_LABEL' | translate }}</mat-label>
-          <input id="armament-useful-life" matInput readonly [value]="usefulLifeLabel()" />
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="col-span-2 w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.OBSERVATIONS_LABEL' | translate }}</mat-label>
-          <textarea
-            id="armament-observations"
-            matInput
-            rows="1"
-            class="!resize-none"
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.OBSERVATIONS_PLACEHOLDER' | translate"
-            [formField]="selectForm.observations"
-          ></textarea>
-        </mat-form-field>
-      </div>
+          <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="col-span-2 w-full">
+            <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.OBSERVATIONS_LABEL' | translate }}</mat-label>
+            <textarea
+              id="armament-observations"
+              matInput
+              rows="1"
+              class="!resize-none"
+              [placeholder]="'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.OBSERVATIONS_PLACEHOLDER' | translate"
+              [formField]="selectForm.observations"
+              (input)="onObservationsInput($event)"
+            ></textarea>
+          </mat-form-field>
+        </div>
+      }
     </div>
   `,
   encapsulation: ViewEncapsulation.None,
@@ -239,6 +285,9 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
   readonly #tubeDenominations = signal<ArmamentEquipmentDenomination[]>([]);
   readonly #tubeDenominationRequestKey = signal<string | null>(null);
   readonly #tubeItems = signal<ArmamentEquipmentItem[]>([]);
+  readonly #weaponSerialItems = signal<ArmamentEquipmentItem[]>([]);
+  readonly #tubeSerialItems = signal<ArmamentEquipmentItem[]>([]);
+  readonly #serialItemsRequestKey = signal<string | null>(null);
   readonly #planningArmament = signal<PlanningArmamentResponse | null>(null);
   protected readonly canMassConfigure = computed(() => {
     const compatible = getBulkCompatibleArmamentSeries(this.#planningArmament());
@@ -247,6 +296,15 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
   readonly #lastActiveSelection = signal<string | null>(null);
   readonly #selectorKey = computed(() => shotSelectionKey(this.formModel().serie, this.formModel().disparo));
   readonly #selectionGuard = createSelectionGuard(() => this.#selectorKey());
+  readonly #shotDataState = signal<'loading' | 'error' | 'success' | null>(null);
+  readonly #shotDataStateSelectionKey = signal<string | null>(null);
+  protected readonly shotDataViewState = computed(() =>
+    this.#shotDataStateSelectionKey() === this.#selectorKey() ? (this.#shotDataState() ?? 'success') : 'success',
+  );
+  readonly #activeShotSelection = signal({
+    serie: this.#store.armamentIntroduction().serie,
+    disparo: this.#store.armamentIntroduction().disparo,
+  });
 
   // ── Signals de datos del store ────────────────────────────────────────
   protected readonly serieOptions = computed(() =>
@@ -297,19 +355,59 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
   protected readonly formModel = signal<ArmamentIntroductionSelectForm>(this.#formFromStore());
 
   protected readonly selectForm = form(this.formModel, (path) => {
+    required(path.arma, {
+      message: 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_ARMA_REQUIRED',
+    });
+    required(path.tubo, {
+      message: 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_TUBO_REQUIRED',
+    });
     disabled(path.tubo, () => this.tubeDisabled());
   });
-  protected readonly shotLock = injectShotFormLock(() => ({
-    serie: this.formModel().serie,
-    disparo: this.formModel().disparo,
-  }));
-  readonly #dirtyTracker = createDirtyTracker(() => this.#editableValues());
-  protected readonly isDirty = this.#dirtyTracker.isDirty;
+  readonly #activeEquipmentIdentity = signal({
+    arma: this.formModel().arma,
+    tubo: this.formModel().tubo,
+  });
+  protected readonly shotLock = injectShotFormLock({
+    selectedSerieId: () => this.formModel().serie,
+    selectedShotId: () => this.formModel().disparo,
+    allowBeforeExecution: true,
+  });
+  readonly #currentEquipmentKey = computed(() => {
+    const { serie, disparo, arma, tubo } = this.formModel();
+    const request = this.#requestForIdentity({ arma, tubo });
+    return serie && disparo && request.weaponId !== null
+      ? this.#equipmentDraftKey(serie, disparo, request.weaponId, request.tubeId)
+      : null;
+  });
+  protected readonly isDirty = computed(() => {
+    const key = this.#currentEquipmentKey();
+    const current = this.#requestForActiveEquipment();
+    const formValue = this.formModel();
+    if (!key) {
+      return (
+        formValue.observations !== (this.selectedPlanningArmament()?.observations ?? '') ||
+        formValue.arma !== this.#activeEquipmentIdentity().arma ||
+        formValue.tubo !== this.#activeEquipmentIdentity().tubo
+      );
+    }
+    const entry = this.#store.armamentEquipmentDrafts()[key];
+    if (!entry || entry.baseline === null) {
+      return (
+        current.weaponId !== null ||
+        current.tubeId !== null ||
+        formValue.observations !== (this.selectedPlanningArmament()?.observations ?? '')
+      );
+    }
+    const baseline = entry?.baseline ?? {
+      weaponId: current.weaponId,
+      tubeId: current.tubeId,
+      observations: this.selectedPlanningArmament()?.observations ?? null,
+    };
+    return !deepEqual(current, baseline);
+  });
   protected readonly weaponSerialOptions = computed(() => {
-    const selected = this.#findSelectedItem(this.#weaponItems(), this.formModel().arma);
-    if (!selected) return [];
-    return this.#weaponItems()
-      .filter((item) => item.denominationId === selected.denominationId && item.serialNumber)
+    return this.#weaponSerialItems()
+      .filter((item) => item.serialNumber)
       .map((item) => ({ value: String(item.id), label: item.serialNumber }));
   });
   protected readonly selectedTubeSerial = computed(() =>
@@ -317,10 +415,8 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
   );
   protected readonly tubeSerialOptions = computed(() => {
     if (this.tubeDisabled()) return [];
-    const selected = this.#findSelectedItem(this.#tubeItems(), this.formModel().tubo);
-    if (!selected) return [];
-    return this.#tubeItems()
-      .filter((item) => item.denominationId === selected.denominationId && item.serialNumber)
+    return this.#tubeSerialItems()
+      .filter((item) => item.serialNumber)
       .map((item) => ({ value: String(item.id), label: item.serialNumber }));
   });
   protected readonly selectedPlanningArmament = computed(() => {
@@ -368,8 +464,12 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
   }));
 
   resetForm(): void {
+    const stored = this.#store.armamentIntroduction();
+    this.#persistCurrentConfiguration();
     this.formModel.set(this.#formFromStore());
-    this.#syncSnapshot();
+    this.#activeShotSelection.set({ serie: stored.serie, disparo: stored.disparo });
+    this.#activeEquipmentIdentity.set({ arma: null, tubo: null });
+    this.#store.updateArmamentIntroduction({ arma: null, serieArma: null, tubo: null, serieTubo: null });
   }
 
   async saveForm(): Promise<void> {
@@ -377,34 +477,37 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
       return;
     }
     const formValue = this.formModel();
-    const serie = this.#store.activeSerieId() ?? formValue.serie;
-    const disparo = this.#store.activeShotId() ?? formValue.disparo;
+    if (!formValue.arma || (!this.tubeDisabled() && !formValue.tubo)) return;
+    this.#activeShotSelection.set({ serie: formValue.serie, disparo: formValue.disparo });
+    this.#activeEquipmentIdentity.set({ arma: formValue.arma, tubo: formValue.tubo });
+    this.#persistCurrentConfiguration();
+    const { serie, disparo } = this.#activeShotSelection();
     const { arma, observations } = formValue;
-    const tubo = this.tubeDisabled() ? null : formValue.tubo;
-    const selectedWeaponItem = this.#findSelectedItem(this.#weaponItems(), arma);
-    const serieArma = selectedWeaponItem?.serialNumber ?? null;
-    const serieTubo = this.selectedTubeSerial() || null;
+    const tubo = formValue.tubo;
     this.#store.updateArmamentIntroduction({
       serie,
       disparo,
       arma,
-      serieArma,
+      serieArma: this.#findSelectedItem(this.#weaponItems(), arma)?.serialNumber ?? null,
       tubo,
-      serieTubo,
+      serieTubo: this.#findSelectedItem(this.#tubeItems(), tubo)?.serialNumber ?? null,
       observations,
     });
 
     const fireTrialId = this.#store.fireTrialId();
-    const weaponId = selectedWeaponItem ? this.#numericEquipmentId(String(selectedWeaponItem.id)) : null;
-    const tubeId = this.#numericEquipmentId(tubo);
-    if (fireTrialId && serie && disparo && weaponId !== null && (this.tubeDisabled() || tubeId !== null)) {
+    const request = this.#requestForActiveEquipment();
+    if (fireTrialId && serie && disparo) {
       try {
-        await this.#shotArmamentService.updateShotArmament(fireTrialId, serie, disparo, {
-          weaponId,
-          tubeId,
-          observations: observations || null,
-        });
-        this.#syncSnapshot();
+        const response = await this.#shotArmamentService.updateShotArmament(fireTrialId, serie, disparo, request);
+        const savedRequest: ShotArmamentRequest = {
+          weaponId:
+            this.#numericEquipmentId(String(response.armamentData?.weapon?.id ?? request.weaponId)) ?? request.weaponId,
+          tubeId: this.#numericEquipmentId(String(response.armamentData?.tube?.id ?? request.tubeId)) ?? request.tubeId,
+          observations: response.armamentData?.observations ?? request.observations,
+        };
+        const key = this.#equipmentDraftKey(serie, disparo, request.weaponId, request.tubeId);
+        this.#store.saveArmamentEquipmentDraft(key, savedRequest);
+        this.#applyArmamentDraft(this.#activeEquipmentIdentity(), savedRequest);
         this.shotLock.lock();
       } catch (error) {
         console.error('Failed to save shot armament', error);
@@ -424,26 +527,63 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
   }
 
   onSerieSelected(serie: string | null): void {
+    this.#persistCurrentConfiguration();
+    const nextShot =
+      buildDisparoOptions({
+        selectedSerie: serie,
+        executionProgress: this.#store.executionProgress(),
+        planningSeries: this.#trialShots.series() ?? this.#store.planningSeries(),
+      })[0]?.value ?? null;
     this.formModel.update((formValue) => ({
       ...formValue,
       serie,
-      disparo: null,
+      disparo: nextShot,
       arma: null,
       tubo: null,
       observations: '',
     }));
+    this.#activeShotSelection.set({ serie, disparo: nextShot });
     this.#tubeDenominations.set([]);
     this.#tubeDenominationRequestKey.set(this.#selectorKey());
-    const nextShot = this.disparoOptions()[0]?.value ?? null;
-    this.#store.updateArmamentIntroduction({ serie, disparo: nextShot });
-    this.onShotSelected(nextShot);
+    this.#store.updateArmamentIntroduction({
+      serie,
+      disparo: nextShot,
+      arma: null,
+      serieArma: null,
+      tubo: null,
+      serieTubo: null,
+    });
+    this.#applyPlanningSelection();
+    void this.#loadSelectedSerialItemsAfterTubeDenominations();
+    void this.loadSelectedShotData();
   }
 
   onShotSelected(disparo: string | null): void {
+    this.#persistCurrentConfiguration();
     this.formModel.update((formValue) => ({ ...formValue, disparo }));
+    this.#activeShotSelection.update((selection) => ({ ...selection, disparo }));
+    this.#store.updateArmamentIntroduction({ disparo, arma: null, serieArma: null, tubo: null, serieTubo: null });
     this.#applyPlanningSelection();
-    void this.#loadSelectedTubeDenominations();
+    void this.#loadSelectedSerialItemsAfterTubeDenominations();
     void this.loadSelectedShotData();
+  }
+
+  onWeaponSelected(arma: string | null): void {
+    this.#persistCurrentConfiguration();
+    const identity = { ...this.#activeEquipmentIdentity(), arma };
+    this.#applyArmamentDraft(identity, this.#findArmamentDraft(identity)?.draft);
+  }
+
+  onTubeSelected(tubo: string | null): void {
+    this.#persistCurrentConfiguration();
+    const identity = { ...this.#activeEquipmentIdentity(), tubo };
+    this.#applyArmamentDraft(identity, this.#findArmamentDraft(identity)?.draft);
+  }
+
+  onObservationsInput(event: Event): void {
+    const target = event.target as HTMLTextAreaElement | null;
+    this.formModel.update((current) => ({ ...current, observations: target?.value ?? current.observations }));
+    this.#persistCurrentConfiguration();
   }
   constructor() {
     super();
@@ -502,6 +642,7 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
     this.#planningArmament.set(planningArmament);
     this.#applyPlanningSelection();
     await this.#loadSelectedTubeDenominations();
+    await this.#loadSelectedSerialItems();
     await this.loadSelectedShotData();
   }
 
@@ -510,19 +651,26 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
     return {
       serie: stored.serie,
       disparo: stored.disparo,
-      arma: stored.arma,
-      serieArma: stored.serieArma,
-      tubo: stored.tubo,
-      serieTubo: stored.serieTubo,
+      arma: null,
+      tubo: null,
       observations: stored.observations,
     };
   }
 
   #setSelection(serie: string, disparo: string): void {
+    this.#persistCurrentConfiguration();
     this.formModel.update((formValue) => ({ ...formValue, serie, disparo }));
-    this.#store.updateArmamentIntroduction({ serie, disparo });
+    this.#activeShotSelection.set({ serie, disparo });
+    this.#store.updateArmamentIntroduction({
+      serie,
+      disparo,
+      arma: null,
+      serieArma: null,
+      tubo: null,
+      serieTubo: null,
+    });
     this.#applyPlanningSelection();
-    void this.#loadSelectedTubeDenominations();
+    void this.#loadSelectedSerialItemsAfterTubeDenominations();
     void this.loadSelectedShotData();
   }
 
@@ -533,27 +681,71 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
 
     const selectionKey = this.#selectorKey();
     const ticket = this.#selectionGuard.begin();
+    this.#shotDataStateSelectionKey.set(selectionKey);
+    this.#shotDataState.set('loading');
 
     try {
       const response = await this.#shotArmamentService.fetchShotArmament(fireTrialId, serie, disparo);
       if (!ticket.isFresh(selectionKey)) return;
       const armament = response.armamentData;
-      this.formModel.update((formValue) => ({
-        ...formValue,
-        arma: armament?.weapon?.id
-          ? (this.#weaponItemId(String(armament.weapon.id)) ?? formValue.arma)
-          : formValue.arma,
-        tubo: this.tubeDisabled() ? null : armament?.tube?.id ? String(armament.tube.id) : formValue.tubo,
-        observations: armament?.observations ?? this.selectedPlanningArmament()?.observations ?? '',
+      if (!armament) {
+        this.#shotDataState.set('success');
+        return;
+      }
+      const request: ShotArmamentRequest = {
+        weaponId: armament.weapon?.id === undefined ? null : this.#numericEquipmentId(String(armament.weapon.id)),
+        tubeId:
+          this.tubeDisabled() || armament.tube?.id === undefined
+            ? null
+            : this.#numericEquipmentId(String(armament.tube.id)),
+        observations: armament.observations ?? null,
+      };
+      const key = this.#equipmentDraftKey(serie, disparo, request.weaponId, request.tubeId);
+      this.#store.cacheArmamentEquipmentDraft(key, request);
+      const remoteWeapon = armament.weapon;
+      const remoteTube = armament.tube;
+      if (remoteWeapon?.serialNumber) {
+        this.#weaponItems.update((items) =>
+          items.some((item) => String(item.id) === String(remoteWeapon.id)) ? items : [...items, remoteWeapon],
+        );
+        this.#weaponSerialItems.update((items) =>
+          items.some((item) => String(item.id) === String(remoteWeapon.id)) ? items : [...items, remoteWeapon],
+        );
+      }
+      if (remoteTube?.serialNumber) {
+        this.#tubeItems.update((items) =>
+          items.some((item) => String(item.id) === String(remoteTube.id)) ? items : [...items, remoteTube],
+        );
+        this.#tubeSerialItems.update((items) =>
+          items.some((item) => String(item.id) === String(remoteTube.id)) ? items : [...items, remoteTube],
+        );
+      }
+      const arma =
+        request.weaponId === null ? null : (this.#weaponItemId(String(request.weaponId)) ?? String(request.weaponId));
+      const tubo = this.tubeDisabled() || request.tubeId === null ? null : String(request.tubeId);
+      const weaponItem = remoteWeapon ?? this.#findSelectedItem(this.#weaponItems(), arma);
+      const tubeItem = remoteTube ?? this.#findSelectedItem(this.#tubeItems(), tubo);
+      const observations = armament.observations ?? this.selectedPlanningArmament()?.observations ?? '';
+      this.#activeEquipmentIdentity.set({ arma, tubo });
+      this.formModel.update((current) => ({
+        ...current,
+        arma,
+        tubo,
+        observations,
       }));
-      this.#syncSnapshot();
+      this.#store.updateArmamentIntroduction({
+        arma,
+        serieArma: weaponItem?.serialNumber ?? null,
+        tubo,
+        serieTubo: tubeItem?.serialNumber ?? null,
+        observations,
+      });
+      this.#shotDataState.set('success');
     } catch {
       if (!ticket.isFresh(selectionKey)) return;
-      this.formModel.update((formValue) => ({
-        ...formValue,
-        observations: this.selectedPlanningArmament()?.observations ?? formValue.observations,
-      }));
-      this.#syncSnapshot();
+      this.#activeEquipmentIdentity.set({ arma: null, tubo: null });
+      this.formModel.update((current) => ({ ...current, arma: null, tubo: null }));
+      this.#shotDataState.set('error');
     }
   }
 
@@ -561,13 +753,11 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
     const armament = this.selectedPlanningArmament();
     this.formModel.update((formValue) => ({
       ...formValue,
-      arma: this.#resolveEquipmentItemId(this.#weaponItems(), armament?.weaponExternalId, armament?.weaponName),
-      tubo: this.tubeDisabled()
-        ? null
-        : this.#resolveEquipmentItemId(this.#tubeItems(), armament?.tubeExternalId, armament?.tubeName),
+      arma: null,
+      tubo: null,
       observations: armament?.observations ?? '',
     }));
-    this.#syncSnapshot();
+    this.#activeEquipmentIdentity.set({ arma: this.formModel().arma, tubo: this.formModel().tubo });
   }
 
   #findSelectedItem(
@@ -662,14 +852,72 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
     }
   }
 
-  #resolveEquipmentItemId(
-    items: ArmamentEquipmentItem[],
-    externalId: number | string | undefined,
-    plannedName?: string,
-  ): string | null {
-    const item = this.#findEquipmentItemByExternalId(items, externalId, plannedName);
-    if (item) return String(item.id);
-    return externalId === undefined ? null : String(externalId);
+  async #loadSelectedSerialItemsAfterTubeDenominations(): Promise<void> {
+    const selectionKey = this.#selectorKey();
+    await this.#loadSelectedTubeDenominations();
+    if (selectionKey !== this.#selectorKey()) return;
+    await this.#loadSelectedSerialItems();
+  }
+
+  async #loadSelectedSerialItems(): Promise<void> {
+    const selectionKey = this.#selectorKey();
+    const armament = this.selectedPlanningArmament();
+    const weaponDenomination = this.#selectedWeaponDenomination();
+    const selectedWeaponItem = this.#findSelectedItem(this.#weaponItems(), this.formModel().arma);
+    const weaponDenominationId =
+      selectedWeaponItem?.denominationId ??
+      (weaponDenomination
+        ? Number(weaponDenomination.id)
+        : this.#numericEquipmentId(
+            armament?.weaponExternalId === undefined ? null : String(armament.weaponExternalId),
+          ));
+    const itemType = (armament?.itemType ?? armament?.weaponType)?.toUpperCase() === 'MORTAR' ? 'MORTAR' : 'WEAPON';
+    const selectedTubeItem = this.#findSelectedItem(this.#tubeItems(), this.formModel().tubo);
+    const tubeDenomination = this.tubeDisabled()
+      ? undefined
+      : this.#findPlannedDenomination(this.#tubeDenominations(), armament?.tubeExternalId, armament?.tubeName);
+    const tubeDenominationId =
+      selectedTubeItem?.denominationId ??
+      (tubeDenomination
+        ? Number(tubeDenomination.id)
+        : this.#numericEquipmentId(armament?.tubeExternalId === undefined ? null : String(armament.tubeExternalId)));
+
+    this.#serialItemsRequestKey.set(selectionKey);
+    this.#weaponSerialItems.set([]);
+    this.#tubeSerialItems.set([]);
+
+    if (weaponDenominationId === null || !Number.isInteger(weaponDenominationId)) return;
+
+    let weaponItems: ArmamentEquipmentItem[] = [];
+    let tubeItems: ArmamentEquipmentItem[] = [];
+    try {
+      weaponItems = await this.#armamentCatalogService.loadArmamentEquipmentItems(itemType, weaponDenominationId);
+    } catch {
+      // Keep tube serial lookup independent from a failed weapon catalog request.
+    }
+    if (this.#serialItemsRequestKey() !== selectionKey || this.#selectorKey() !== selectionKey) return;
+
+    if (tubeDenominationId !== null && Number.isInteger(tubeDenominationId)) {
+      try {
+        tubeItems = await this.#armamentCatalogService.loadArmamentEquipmentItems('TUBE', tubeDenominationId);
+      } catch {
+        // Keep weapon serials available when tube catalog request fails.
+      }
+    }
+    if (this.#serialItemsRequestKey() !== selectionKey || this.#selectorKey() !== selectionKey) return;
+
+    const selectedWeapon = this.#findSelectedItem(this.#weaponItems(), this.formModel().arma);
+    const selectedTube = this.#findSelectedItem(this.#tubeItems(), this.formModel().tubo);
+    this.#weaponSerialItems.set(
+      selectedWeapon && !weaponItems.some((item) => String(item.id) === String(selectedWeapon.id))
+        ? [...weaponItems, selectedWeapon]
+        : weaponItems,
+    );
+    this.#tubeSerialItems.set(
+      selectedTube && !tubeItems.some((item) => String(item.id) === String(selectedTube.id))
+        ? [...tubeItems, selectedTube]
+        : tubeItems,
+    );
   }
 
   #weaponItemId(itemId: string): string | null {
@@ -694,13 +942,65 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
     return Number.isInteger(id) ? id : null;
   }
 
-  #editableValues(): Pick<ArmamentIntroductionSelectForm, 'arma' | 'tubo' | 'observations'> {
-    const { arma, tubo, observations } = this.formModel();
-    return { arma, tubo, observations };
+  #requestForIdentity(
+    identity: { arma: string | null; tubo: string | null },
+    observations: string | null = this.formModel().observations || null,
+  ): ShotArmamentRequest {
+    return {
+      weaponId: this.#numericEquipmentId(identity.arma),
+      tubeId: this.#numericEquipmentId(identity.tubo),
+      observations,
+    };
   }
 
-  #syncSnapshot(): void {
-    this.#dirtyTracker.syncSnapshot();
+  #requestForActiveEquipment(): ShotArmamentRequest {
+    return this.#requestForIdentity(this.#activeEquipmentIdentity());
+  }
+
+  #equipmentDraftKey(serie: string, disparo: string, weaponId: number | null, tubeId: number | null): string {
+    return JSON.stringify([serie, disparo, weaponId, tubeId]);
+  }
+
+  #findArmamentDraft(identity: { arma: string | null; tubo: string | null }) {
+    const { serie, disparo } = this.#activeShotSelection();
+    const request = this.#requestForIdentity(identity);
+    if (!serie || !disparo || request.weaponId === null) return null;
+    const key = this.#equipmentDraftKey(serie, disparo, request.weaponId, request.tubeId);
+    return this.#store.armamentEquipmentDrafts()[key] ?? null;
+  }
+
+  #persistCurrentConfiguration(): void {
+    const { serie, disparo } = this.#activeShotSelection();
+    const request = this.#requestForActiveEquipment();
+    if (!serie || !disparo || request.weaponId === null) return;
+    const key = this.#equipmentDraftKey(serie, disparo, request.weaponId, request.tubeId);
+    this.#store.updateArmamentEquipmentDraft(key, request);
+  }
+
+  #applyArmamentDraft(
+    identity: { arma: string | null; tubo: string | null },
+    draft: ShotArmamentRequest | undefined,
+  ): void {
+    const request = draft ?? this.#requestForIdentity(identity, this.selectedPlanningArmament()?.observations ?? null);
+    const selectedIdentity = {
+      arma: request.weaponId === null ? identity.arma : (this.#weaponItemId(String(request.weaponId)) ?? identity.arma),
+      tubo: request.tubeId === null ? null : String(request.tubeId) || identity.tubo,
+    };
+    this.#activeEquipmentIdentity.set(selectedIdentity);
+    const observations = request.observations ?? this.selectedPlanningArmament()?.observations ?? '';
+    this.formModel.update((current) => ({
+      ...current,
+      arma: selectedIdentity.arma,
+      tubo: selectedIdentity.tubo,
+      observations,
+    }));
+    this.#store.updateArmamentIntroduction({
+      arma: selectedIdentity.arma,
+      serieArma: this.#findSelectedItem(this.#weaponItems(), selectedIdentity.arma)?.serialNumber ?? null,
+      tubo: selectedIdentity.tubo,
+      serieTubo: this.#findSelectedItem(this.#tubeItems(), selectedIdentity.tubo)?.serialNumber ?? null,
+      observations,
+    });
   }
 
   /** Abre el modal de configuración masiva */
@@ -732,16 +1032,49 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
       const selectedWeapon = this.#findSelectedItem(this.#weaponItems(), String(result.weaponId));
       const selectedTube =
         result.tubeId === null ? undefined : this.#findSelectedItem(this.#tubeItems(), String(result.tubeId));
+      const serie = result.assignedSeriesIds[0] ?? state.serie;
+      const disparo = state.disparo;
+      const arma = selectedWeapon ? String(selectedWeapon.id) : String(result.weaponId);
+      const tubo = result.tubeId === null ? null : selectedTube ? String(selectedTube.id) : String(result.tubeId);
+      const request: ShotArmamentRequest = {
+        weaponId: this.#numericEquipmentId(arma),
+        tubeId: this.#numericEquipmentId(tubo),
+        observations: result.observations || null,
+      };
+
+      this.#activeShotSelection.set({ serie, disparo });
+      this.#activeEquipmentIdentity.set({ arma, tubo });
+      this.formModel.update((current) => ({
+        ...current,
+        serie,
+        disparo,
+        arma,
+        tubo,
+        observations: result.observations,
+      }));
       this.#store.updateArmamentIntroduction({
-        serie: result.assignedSeriesIds[0] ?? state.serie,
-        disparo: state.disparo,
-        arma: selectedWeapon ? String(selectedWeapon.denominationId) : String(result.weaponId),
+        serie,
+        disparo,
+        arma,
         serieArma: selectedWeapon?.serialNumber ?? null,
-        tubo: result.tubeId === null ? null : selectedTube ? String(selectedTube.id) : String(result.tubeId),
+        tubo,
         serieTubo: selectedTube?.serialNumber ?? null,
         observations: result.observations,
       });
-      this.resetForm();
+      if (serie && disparo && request.weaponId !== null) {
+        const key = this.#equipmentDraftKey(serie, disparo, request.weaponId, request.tubeId);
+        this.#store.saveArmamentEquipmentDraft(key, request);
+      }
+      this.#weaponSerialItems.update((items) =>
+        selectedWeapon && !items.some((item) => String(item.id) === String(selectedWeapon.id))
+          ? [...items, selectedWeapon]
+          : items,
+      );
+      this.#tubeSerialItems.update((items) =>
+        selectedTube && !items.some((item) => String(item.id) === String(selectedTube.id))
+          ? [...items, selectedTube]
+          : items,
+      );
     }
   }
 }

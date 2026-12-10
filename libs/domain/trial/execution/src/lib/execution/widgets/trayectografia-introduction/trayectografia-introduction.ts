@@ -17,13 +17,19 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
 import { injectTrialShots } from '@intaqalab/data-access-planning';
 import { IntaIconComponent } from '@intaqalab/ui';
+import { deepEqual } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
 
+import type {
+  TrayectografiaFuncionamientosState,
+  TrayectografiaTrayectoriaState,
+  TrayectografiaTrazasState,
+} from '../../../+state/execution-state.models';
 import { ExecutionStore } from '../../../+state/execution.store';
 import { ShotTrajectographyService } from '../../../data-access';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import type { WidgetFormState } from '../../models/execution-grid.models';
-import type { ShotTrajectographyResponse } from '../../models/shot-trajectography.models';
+import type { ShotTrajectography, ShotTrajectographyResponse } from '../../models/shot-trajectography.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { createSelectionGuard, shotSelectionKey } from '../utils/selection-guard';
@@ -197,6 +203,11 @@ export class TrayectografiaIntroductionWidget extends BaseFormWidgetComponent {
   );
   readonly #selectionGuard = createSelectionGuard(() => this.#selectionKey());
   readonly #lastLoadedActiveSelection = signal<string | null>(null);
+  readonly #activeEquipment = signal<string | null>(this.#store.trayectografiaIntroduction().equipo);
+  readonly #activeShotSelection = signal({
+    serie: this.#store.trayectografiaIntroduction().serie,
+    disparo: this.#store.trayectografiaIntroduction().disparo,
+  });
 
   // ── UI state ───────────────────────────────────────────────────────────────
   protected readonly activeTab = signal<TrayectografiaTab>('trayectorias');
@@ -247,16 +258,27 @@ export class TrayectografiaIntroductionWidget extends BaseFormWidgetComponent {
     disparo: this.selectorFormModel().disparo,
   }));
 
+  readonly #currentEquipmentKey = computed(() => {
+    const { serie, disparo } = this.#activeShotSelection();
+    const equipo = this.#activeEquipment();
+    return serie && disparo && equipo ? this.#equipmentDraftKey(serie, disparo, equipo) : null;
+  });
+
   // ── Equipo — managed separately (cross-tab shared field) ──────────────────
   protected readonly equipoField = signal<string | null>(this.#store.trayectografiaIntroduction().equipo);
-
-  // ── Snapshot for equipo dirty tracking ────────────────────────────────────
-  readonly #equipoSnapshot = signal<string | null>(this.#store.trayectografiaIntroduction().equipo);
+  readonly #equipmentSelectionSnapshot = signal<string | null>(this.#store.trayectografiaIntroduction().equipo);
 
   // ── Dirty / Valid aggregate ────────────────────────────────────────────────
   protected readonly isDirty = computed(() => {
-    if (this.selectorForm().dirty()) return true;
-    if (this.equipoField() !== this.#equipoSnapshot()) return true;
+    const key = this.#currentEquipmentKey();
+    if (key) {
+      const entry = this.#store.trayectografiaEquipmentDrafts()[key];
+      if (!deepEqual(this.#currentConfiguration(), entry?.baseline ?? this.#emptyConfiguration(null))) {
+        return true;
+      }
+    } else if (this.equipoField() !== this.#equipmentSelectionSnapshot()) {
+      return true;
+    }
     return (
       (this.trayectoriasTab()?.isDirty() ?? false) ||
       (this.funcionamientosTab()?.isDirty() ?? false) ||
@@ -317,22 +339,30 @@ export class TrayectografiaIntroductionWidget extends BaseFormWidgetComponent {
   }
 
   onSerieSelected(serie: string | null): void {
+    this.#captureCurrentTabs();
+    this.#persistCurrentConfiguration();
     this.selectorFormModel.update((m) => ({ ...m, serie }));
     this.#setSelection(serie, this.disparoOptions()?.[0]?.value ?? null);
   }
 
   onDisparoSelected(disparo: string | null): void {
+    this.#captureCurrentTabs();
+    this.#persistCurrentConfiguration();
     this.selectorFormModel.update((m) => ({ ...m, disparo }));
+    this.#activeShotSelection.set({ serie: this.selectorFormModel().serie, disparo });
     this.#store.updateTrayectografiaSelector({ disparo });
     void this.#loadSelectedShotData();
   }
 
   #setSelection(serie: string | null, disparo: string | null): void {
+    this.#captureCurrentTabs();
+    this.#persistCurrentConfiguration();
     this.selectorFormModel.update((m) => ({
       ...m,
       serie,
       disparo,
     }));
+    this.#activeShotSelection.set({ serie, disparo });
     this.#store.updateTrayectografiaSelector({ serie, disparo });
     void this.#loadSelectedShotData();
   }
@@ -347,6 +377,12 @@ export class TrayectografiaIntroductionWidget extends BaseFormWidgetComponent {
       return;
     }
 
+    const cached = this.#findEquipmentDraft(this.#activeEquipment());
+    if (cached) {
+      this.#applySelectedConfiguration(this.#activeEquipment(), cached.draft);
+      return;
+    }
+
     try {
       const response = await this.#shotTrajectographyService.fetchShotTrajectography(fireTrialId, serie, disparo);
       if (!ticket.isFresh(selectionKey)) {
@@ -357,36 +393,30 @@ export class TrayectografiaIntroductionWidget extends BaseFormWidgetComponent {
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
+      this.#applySelectedConfiguration(this.#activeEquipment(), this.#emptyConfiguration(this.#activeEquipment()));
     }
   }
 
   #applyRemoteShotData(response: ShotTrajectographyResponse): void {
     const remote = mapRemoteToTrayectografiaState(response);
-
-    if (remote.equipo !== undefined) {
-      this.#store.updateTrayectografiaSelector({ equipo: remote.equipo });
-      this.equipoField.set(remote.equipo);
-      this.#equipoSnapshot.set(remote.equipo);
+    const equipo = remote.equipo ?? this.#activeEquipment();
+    if (!equipo || !response.trajectographyData) {
+      this.#applySelectedConfiguration(equipo, this.#emptyConfiguration(equipo));
+      return;
     }
 
-    if (remote.trayectorias) {
-      this.#store.updateTrayectografiaTrayectorias(remote.trayectorias);
-      this.trayectoriasTab()?.reset();
-    }
-
-    if (remote.funcionamientos) {
-      this.#store.updateTrayectografiaFuncionamientos(remote.funcionamientos);
-      this.funcionamientosTab()?.reset();
-    }
-
-    if (remote.trazas) {
-      this.#store.updateTrayectografiaTrazas(remote.trazas);
-      this.trazasTab()?.reset();
-    }
+    const key = this.#equipmentDraftKey(this.#activeShotSelection().serie, this.#activeShotSelection().disparo, equipo);
+    const normalized = this.#normalizedRemoteConfiguration(response, equipo);
+    this.#store.cacheTrayectografiaEquipmentDraft(key, normalized);
+    const cached = this.#findEquipmentDraft(equipo);
+    this.#applySelectedConfiguration(equipo, cached?.draft ?? normalized);
   }
 
   onEquipoChange(value: string | null): void {
-    this.equipoField.set(value);
+    this.#captureCurrentTabs();
+    this.#persistCurrentConfiguration();
+    this.#activeEquipment.set(value);
+    this.#applySelectedConfiguration(value, this.#findEquipmentDraft(value)?.draft ?? this.#emptyConfiguration(value));
   }
 
   setCurrentShot(): void {
@@ -398,35 +428,107 @@ export class TrayectografiaIntroductionWidget extends BaseFormWidgetComponent {
 
   resetForm(): void {
     const stored = this.#store.trayectografiaIntroduction();
+    this.#persistCurrentConfiguration();
     this.selectorFormModel.set({ serie: stored.serie, disparo: stored.disparo });
-    this.equipoField.set(stored.equipo);
-    this.#equipoSnapshot.set(stored.equipo);
-    this.trayectoriasTab()?.reset();
-    this.funcionamientosTab()?.reset();
-    this.trazasTab()?.reset();
+    this.#activeShotSelection.set({ serie: stored.serie, disparo: stored.disparo });
+    this.#activeEquipment.set(stored.equipo);
+    this.#equipmentSelectionSnapshot.set(stored.equipo);
+    const baseline = this.#findEquipmentDraft(stored.equipo)?.baseline;
+    this.#applySelectedConfiguration(stored.equipo, baseline ?? this.#emptyConfiguration(stored.equipo));
     this.shotLock.lock();
   }
 
   async saveForm(): Promise<void> {
     if (this.shotLock.readOnly()) return;
     const { serie, disparo } = this.selectorFormModel();
-    this.#store.updateTrayectografiaSelector({ serie, disparo, equipo: this.equipoField() });
-    this.#equipoSnapshot.set(this.equipoField());
+    this.#persistCurrentConfiguration();
+    this.#store.updateTrayectografiaSelector({ serie, disparo, equipo: this.#activeEquipment() });
     this.trayectoriasTab()?.save();
     this.funcionamientosTab()?.save();
     this.trazasTab()?.save();
+    this.#persistCurrentConfiguration();
 
     const fireTrialId = this.#store.fireTrialId();
     if (fireTrialId && serie && disparo) {
-      const state = this.#store.trayectografiaIntroduction();
-      const payload = mapTrayectografiaStateToRequest({
-        equipo: this.equipoField(),
-        trayectorias: state.trayectorias,
-        funcionamientos: state.funcionamientos,
-        trazas: state.trazas,
-      });
-      await this.#shotTrajectographyService.updateShotTrajectography(fireTrialId, serie, disparo, payload);
+      const payload = this.#currentConfiguration();
+      const response = await this.#shotTrajectographyService.updateShotTrajectography(
+        fireTrialId,
+        serie,
+        disparo,
+        payload,
+      );
+      const saved = response.trajectographyData
+        ? this.#normalizedRemoteConfiguration(response, this.#activeEquipment())
+        : payload;
+      const key = this.#equipmentDraftKey(serie, disparo, this.#activeEquipment());
+      this.#store.saveTrayectografiaEquipmentDraft(key, saved);
+      this.#applySelectedConfiguration(this.#activeEquipment(), saved);
+      this.#equipmentSelectionSnapshot.set(this.#activeEquipment());
     }
     this.shotLock.lock();
+  }
+
+  #equipmentDraftKey(serie: string | null, disparo: string | null, equipo: string | null): string {
+    return JSON.stringify([serie, disparo, equipo]);
+  }
+
+  #findEquipmentDraft(equipo: string | null) {
+    const { serie, disparo } = this.#activeShotSelection();
+    if (!serie || !disparo || !equipo) return null;
+    return this.#store.trayectografiaEquipmentDrafts()[this.#equipmentDraftKey(serie, disparo, equipo)] ?? null;
+  }
+
+  #emptyConfiguration(equipo: string | null): ShotTrajectography {
+    return { trajectographyRadarId: equipo, trajectoryData: {}, functioningData: {}, traceData: {} };
+  }
+
+  #normalizedRemoteConfiguration(response: ShotTrajectographyResponse, equipo: string | null): ShotTrajectography {
+    const remote = mapRemoteToTrayectografiaState(response);
+    const defaults = mapRemoteToTrayectografiaState({ trajectographyData: this.#emptyConfiguration(equipo) });
+    const normalized = mapTrayectografiaStateToRequest({
+      equipo: remote.equipo ?? equipo,
+      trayectorias: { ...defaults.trayectorias, ...remote.trayectorias } as TrayectografiaTrayectoriaState,
+      funcionamientos: {
+        ...defaults.funcionamientos,
+        ...remote.funcionamientos,
+      } as TrayectografiaFuncionamientosState,
+      trazas: { ...defaults.trazas, ...remote.trazas } as TrayectografiaTrazasState,
+    });
+    return normalized;
+  }
+
+  #currentConfiguration(): ShotTrajectography {
+    const state = this.#store.trayectografiaIntroduction();
+    return mapTrayectografiaStateToRequest({
+      equipo: this.#activeEquipment(),
+      trayectorias: state.trayectorias,
+      funcionamientos: state.funcionamientos,
+      trazas: state.trazas,
+    });
+  }
+
+  #applySelectedConfiguration(equipo: string | null, configuration: ShotTrajectography): void {
+    this.#activeEquipment.set(equipo);
+    this.equipoField.set(equipo);
+    this.#store.updateTrayectografiaSelector({ equipo });
+    const mapped = mapRemoteToTrayectografiaState({ trajectographyData: configuration });
+    this.#store.updateTrayectografiaTrayectorias(mapped.trayectorias ?? {});
+    this.#store.updateTrayectografiaFuncionamientos(mapped.funcionamientos ?? {});
+    this.#store.updateTrayectografiaTrazas(mapped.trazas ?? {});
+    this.trayectoriasTab()?.reset();
+    this.funcionamientosTab()?.reset();
+    this.trazasTab()?.reset();
+  }
+
+  #persistCurrentConfiguration(): void {
+    const key = this.#currentEquipmentKey();
+    if (!key || !this.#activeEquipment()) return;
+    this.#store.updateTrayectografiaEquipmentDraft(key, this.#currentConfiguration());
+  }
+
+  #captureCurrentTabs(): void {
+    this.trayectoriasTab()?.save();
+    this.funcionamientosTab()?.save();
+    this.trazasTab()?.save();
   }
 }

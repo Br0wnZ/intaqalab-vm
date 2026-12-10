@@ -21,7 +21,8 @@ describe('MunitionPesosTabComponent', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         ExecutionStore,
-        ...customProviders, provideTranslateService(),
+        ...customProviders,
+        provideTranslateService(),
       ],
     });
 
@@ -45,6 +46,100 @@ describe('MunitionPesosTabComponent', () => {
     expect(screen.getByText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.OBSERVACIONES_LABEL')).toBeInTheDocument();
     expect(screen.getByText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_LABEL')).toBeInTheDocument();
     expect(screen.getByText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.RANGO_PESADA_LABEL')).toBeInTheDocument();
+  });
+
+  it('shows planned denomination labels in the component selector', async () => {
+    const { view } = await runSetup();
+    view.fixture.componentRef.setInput('componenteOptions', [
+      { value: 'component-type-01', label: 'Denominación planificada' },
+    ]);
+    TestBed.tick();
+
+    await userEvent.click(
+      screen.getByRole('combobox', { name: 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.COMPONENTE_LABEL' }),
+    );
+
+    expect(screen.getByRole('option', { name: 'Denominación planificada' })).toBeInTheDocument();
+  });
+
+  it('keeps weight data fields disabled until component and balance are selected', async () => {
+    const { view } = await runSetup();
+    const componentSelector = screen.getByRole('combobox', {
+      name: 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.COMPONENTE_LABEL',
+    });
+    const balanceSelector = screen.getByRole('combobox', {
+      name: 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.EQUIPO_LABEL',
+    });
+    const weightInput = screen.getByRole('textbox', {
+      name: 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_LABEL',
+    });
+    const observationsInput = screen.getByRole('textbox', {
+      name: 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.OBSERVACIONES_LABEL',
+    });
+    const dateTimeInput = screen.getByLabelText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_LABEL');
+
+    expect(componentSelector).toBeEnabled();
+    expect(balanceSelector).toBeEnabled();
+    expect(weightInput).toBeDisabled();
+    expect(observationsInput).toBeDisabled();
+    expect(dateTimeInput).toBeDisabled();
+
+    view.fixture.componentInstance.weightFormModel.set({ componente: 'component-01', balance: null });
+    TestBed.tick();
+    expect(weightInput).toBeDisabled();
+
+    view.fixture.componentInstance.weightFormModel.set({ componente: 'component-01', balance: 'bal-01' });
+    TestBed.tick();
+    expect(weightInput).toBeEnabled();
+    expect(observationsInput).toBeEnabled();
+    expect(dateTimeInput).toBeEnabled();
+  });
+
+  it('shows planned powder weight as disabled', async () => {
+    const { view } = await runSetup();
+    view.fixture.componentRef.setInput('componenteOptions', [
+      { value: 'powder-01', label: 'Pólvora', category: 'polvo' },
+    ]);
+    view.fixture.componentRef.setInput('plannedWeight', { value: '12.5', unit: 'kg' });
+    view.fixture.componentInstance.weightFormModel.update((model) => ({ ...model, componente: 'powder-01' }));
+    TestBed.tick();
+
+    const weightInput = screen.getByRole('textbox', {
+      name: 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_LABEL',
+    });
+    expect(weightInput).toBeDisabled();
+    expect(weightInput).toHaveValue('12,5');
+    expect(screen.getByText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_ANADIDO_LABEL')).toBeInTheDocument();
+    expect(screen.getByText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_RETIRADO_LABEL')).toBeInTheDocument();
+  });
+
+  it('keeps powder weight disabled until a balance is selected when planning has no value', async () => {
+    const { view } = await runSetup();
+    view.fixture.componentRef.setInput('componenteOptions', [
+      { value: 'powder-01', label: 'Pólvora', category: 'polvo' },
+    ]);
+    view.fixture.componentInstance.weightFormModel.update((model) => ({ ...model, componente: 'powder-01' }));
+    TestBed.tick();
+
+    const weightInput = screen.getByRole('textbox', {
+      name: 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_LABEL',
+    });
+    const removedWeightInput = screen.getByRole('textbox', {
+      name: 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_RETIRADO_LABEL',
+    });
+    const addedWeightInput = screen.getByRole('textbox', {
+      name: 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_ANADIDO_LABEL',
+    });
+    expect(weightInput).toBeDisabled();
+    expect(removedWeightInput).toBeDisabled();
+    expect(addedWeightInput).toBeDisabled();
+
+    view.fixture.componentInstance.weightFormModel.update((model) => ({ ...model, balance: 'bal-01' }));
+    TestBed.tick();
+
+    expect(weightInput).toBeEnabled();
+    expect(removedWeightInput).toBeEnabled();
+    expect(addedWeightInput).toBeEnabled();
   });
 
   it('starts not dirty', async () => {
@@ -141,11 +236,13 @@ describe('MunitionPesosTabComponent', () => {
 
     const dateTimeInput = screen.getByLabelText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_LABEL');
     expect(dateTimeInput).toHaveAttribute('type', 'datetime-local');
-    expect(dateTimeInput).toHaveAttribute('step', '60');
+    expect(dateTimeInput).toHaveAttribute('step', '1');
   });
 
   it('opens the native date and time picker when the input is clicked', async () => {
-    await runSetup();
+    const { view } = await runSetup();
+    view.fixture.componentInstance.weightFormModel.set({ componente: 'granada-01', balance: 'bal-01' });
+    TestBed.tick();
 
     const dateTimeInput = screen.getByLabelText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_LABEL');
     const showPicker = vi.fn();

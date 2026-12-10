@@ -4,9 +4,11 @@ import type { ManometerIntroductionState } from '../execution-state.models';
 
 interface ManometerIntroductionSlice {
   manometerIntroduction: ManometerIntroductionState;
+  manometerPressureDrafts: Record<string, ManometerIntroductionState['manometerPressures']>;
 }
 
 const initialState: ManometerIntroductionSlice = {
+  manometerPressureDrafts: {},
   manometerIntroduction: {
     serie: null,
     disparo: null,
@@ -71,11 +73,23 @@ export function withManometerIntroduction() {
         }));
       },
 
+      cacheManometerPressureDraft(key: string, entries: ManometerIntroductionState['manometerPressures']): void {
+        patchState(store, (state) => ({
+          manometerPressureDrafts: {
+            ...state.manometerPressureDrafts,
+            [key]: structuredClone(entries),
+          },
+        }));
+      },
+
       upsertManometerPressure(entry: ManometerIntroductionState['manometerPressures'][number]): void {
         patchState(store, (state) => {
           const currentEntries = state.manometerIntroduction.manometerPressures;
           const entryIndex = currentEntries.findIndex(
-            (currentEntry) => currentEntry.pressureGaugeId === entry.pressureGaugeId,
+            (currentEntry) =>
+              currentEntry.pressureGaugeId === entry.pressureGaugeId &&
+              currentEntry.crusherId === entry.crusherId &&
+              currentEntry.probeId === entry.probeId,
           );
           const nextEntries = [...currentEntries];
 

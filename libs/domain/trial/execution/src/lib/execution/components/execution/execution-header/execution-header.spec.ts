@@ -1,14 +1,22 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { TestBed } from '@angular/core/testing';
 import { MatMenuHarness } from '@angular/material/menu/testing';
 import { APP_ENV } from '@intaqalab/config';
 import { Role } from '@intaqalab/core';
 import { TrialStatus } from '@intaqalab/models';
-import { provideTranslateService } from '@ngx-translate/core';
+import { TranslateService, provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
 import { render, screen } from '@testing-library/angular';
+import { firstValueFrom, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ExecutionHeaderData, ExecutionShotInfo } from '../../../models/execution-page.models';
 import { ExecutionHeader } from './execution-header';
+
+class HeaderTranslateLoader {
+  getTranslation() {
+    return of({ UTILS_TRIALS: { TRIAL_STATUS: { IN_PROGRESS: 'En curso' } } });
+  }
+}
 
 const DEFAULT_EXECUTION_DATA: ExecutionHeaderData = {
   code: '034A/25',
@@ -45,7 +53,10 @@ describe('ExecutionHeader', () => {
     const viewModificationsSpy = vi.fn();
 
     const view = await render(ExecutionHeader, {
-      providers: [provideTranslateService(), { provide: APP_ENV, useValue: environment }],
+      providers: [
+        provideTranslateService({ loader: provideTranslateLoader(HeaderTranslateLoader) }),
+        { provide: APP_ENV, useValue: environment },
+      ],
       inputs: {
         executionData: { ...DEFAULT_EXECUTION_DATA, statusValue },
         shotInfo: DEFAULT_SHOT_INFO,
@@ -66,6 +77,16 @@ describe('ExecutionHeader', () => {
     const loader = TestbedHarnessEnvironment.loader(view.fixture);
     return { view, loader, modifyPlanningSpy, viewModificationsSpy };
   };
+
+  it('translates execution status using active language', async () => {
+    await setup();
+    const translate = TestBed.inject(TranslateService);
+    await firstValueFrom(translate.use('es'));
+
+    await vi.waitFor(() => {
+      expect(screen.getByText('En curso')).toBeInTheDocument();
+    });
+  });
 
   it('hides modify planning and view modifications actions by default', async () => {
     const { loader } = await setup();

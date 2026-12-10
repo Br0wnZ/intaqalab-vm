@@ -1,19 +1,23 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, effect, inject, untracked } from '@angular/core';
 import { injectCurrentUserRole } from '@intaqalab/core';
+import { PlanningMunitionsService } from '@intaqalab/data-access-planning';
 import { patchState, signalStore, withComputed, withHooks, withMethods, withState } from '@ngrx/signals';
 
-import { EquipmentSelectionService } from '../../data-access';
+import {
+  EquipmentSelectionService,
+  normalizePlanningMunitions,
+  selectPlannedMunitionDenominations,
+} from '../../data-access';
 import { EquipmentPlanningService } from '../../services/equipment-planning.service';
 import type {
   EquipmentMagnitudeSelectionGroup,
   EquipmentSelectorDialogData,
-  EquipmentTypeEnum,
   TagConfig,
   TagRow,
   TagTableState,
 } from '../models';
-import { EquipmentMagnitudeTagEnum } from '../models';
+import { EquipmentMagnitudeTagEnum, EquipmentTypeEnum } from '../models';
 import {
   collectPlannedMeasureIds,
   resolvePlannedEquipmentTags,
@@ -25,11 +29,14 @@ import {
 } from '../utils/equipment-planning.utils';
 import {
   INIT_STATE,
+  MAX_WEIGHT_BALANCES_PER_SHOT,
   SELECT_ALL_SERIES_VALUE,
   TAG_CONFIGS,
   apiToDialogFormat,
   dialogStatesToApiFormat,
+  getWeightBalanceAssignmentPairs,
   hasIncompleteEquipmentRows,
+  hasTooManyWeightBalances,
   hydrateFromInitialEquipments,
 } from './equipment-selector-dialog.mapper';
 
@@ -73,6 +80,7 @@ export const EquipmentSelectorStore = signalStore(
     (
       store,
       planningService = inject(EquipmentPlanningService),
+      planningMunitionsService = inject(PlanningMunitionsService),
       equipmentSelectionService = inject(EquipmentSelectionService),
       userRoles = injectCurrentUserRole(),
     ) => {
@@ -108,6 +116,11 @@ export const EquipmentSelectorStore = signalStore(
           : new Map<string, ReadonlySet<string>>();
       });
 
+      const plannedMunitionConfigs = computed(() => {
+        const resource = planningMunitionsService.munitionsResource;
+        return resource.hasValue() ? normalizePlanningMunitions(resource.value()) : [];
+      });
+
       const activeSeriesOptions = computed(() => {
         const plannedSeries = plannedSeriesByTag().get(store.selectedTagId());
         return store.serieOptions().filter((serie) => plannedSeries?.has(serie.value));
@@ -139,7 +152,12 @@ export const EquipmentSelectorStore = signalStore(
         return JSON.stringify(currentEquipments()) !== store.initialEquipmentsJson();
       });
 
-      const canSave = computed(() => isDirty() && !hasIncompleteEquipmentRows(store.tagStates(), enabledVisibleTags()));
+      const canSave = computed(
+        () =>
+          isDirty() &&
+          !hasIncompleteEquipmentRows(store.tagStates(), enabledVisibleTags()) &&
+          !hasTooManyWeightBalances(store.tagStates(), store.serieDisparoMap()),
+      );
 
       const error = computed(() => {
         if (planningService.error() || store.itemsError()) return true;
@@ -176,6 +194,7 @@ export const EquipmentSelectorStore = signalStore(
         plannedVideoAvMagnitudes,
         plannedVideoCMagnitudes,
         plannedSeriesByTag,
+        plannedMunitionConfigs,
         activeSeriesOptions,
         activeTagFields,
         activeTagRows,
@@ -213,6 +232,79 @@ export const EquipmentSelectorStore = signalStore(
         return [...new Set(disparos)];
       }
 
+      function canAssignWeightBalanceToShot(
+        rowId: string,
+        balanceId: string,
+        seriesId: string,
+        shotId: string,
+      ): boolean {
+        const assignmentKey = JSON.stringify([seriesId, shotId]);
+        const assignedRows = store
+          .activeTagRows()
+          .filter(
+            (row) =>
+              row.rowId !== rowId &&
+              row.fieldValues['balanza'] &&
+              getWeightBalanceAssignmentPairs(row, store.serieDisparoMap()).some(
+                (pair) => JSON.stringify([pair.seriesId, pair.shotId]) === assignmentKey,
+              ),
+          );
+        const assignedBalances = new Set(assignedRows.map((row) => row.fieldValues['balanza']));
+        return assignedBalances.has(balanceId) || assignedBalances.size < MAX_WEIGHT_BALANCES_PER_SHOT;
+      }
+
+      function canAssignWeightBalanceToDisparo(row: TagRow, shotId: string): boolean {
+        if (store.selectedTagId() !== EquipmentMagnitudeTagEnum.PESOS) return true;
+        const balanceId = row.fieldValues['balanza'];
+        if (!balanceId) return true;
+
+        const seriesDisparoMap = store.serieDisparoMap();
+        const matchingSeries = row.series.filter((seriesId) => {
+          const plannedShots = seriesDisparoMap[seriesId];
+          return !plannedShots?.length || plannedShots.includes(shotId);
+        });
+        return (
+          matchingSeries.length > 0 &&
+          matchingSeries.every((seriesId) => canAssignWeightBalanceToShot(row.rowId, balanceId, seriesId, shotId))
+        );
+      }
+
+      function reconcileWeightMunitionSelection(
+        row: TagRow,
+        series: readonly string[],
+        disparos: readonly string[],
+      ): Record<string, string> {
+        const selectedMunitionId = row.fieldValues['municion'];
+        if (store.selectedTagId() !== EquipmentMagnitudeTagEnum.PESOS || !selectedMunitionId) {
+          return row.fieldValues;
+        }
+
+        const plannedMunitions = selectPlannedMunitionDenominations(
+          store.plannedMunitionConfigs(),
+          series,
+          disparos,
+          selectedMunitionId,
+        );
+        return plannedMunitions.some((option) => option.id === selectedMunitionId)
+          ? row.fieldValues
+          : { ...row.fieldValues, municion: '' };
+      }
+
+      function isShotOptionDisabled(rowId: string, shotId: string): boolean {
+        if (store.selectedTagId() !== EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL) return false;
+        const rows = store.activeTagRows();
+        const currentRow = rows.find((row) => row.rowId === rowId);
+        if (!currentRow) return false;
+        return rows.some(
+          (row) =>
+            row.rowId !== rowId &&
+            row.disparos.includes(shotId) &&
+            ['radar_doppler', 'antena'].some(
+              (key) => currentRow.fieldValues[key] && currentRow.fieldValues[key] === row.fieldValues[key],
+            ),
+        );
+      }
+
       function loadTagItems(tagId: string, isInitial = false): void {
         const tag = TAG_CONFIGS.find((config) => config.id === tagId);
         if (!tag) {
@@ -221,7 +313,9 @@ export const EquipmentSelectorStore = signalStore(
         }
 
         const loaded = store.loadedCategories();
-        const missing = resolveRequiredEquipmentCategories([tag]).filter((category) => !loaded[category]);
+        const missing = resolveRequiredEquipmentCategories([tag]).filter(
+          (category) => category !== EquipmentTypeEnum.MUNITION && !loaded[category],
+        );
 
         if (!missing.length) {
           if (isInitial) patchState(store, { isInitialized: true });
@@ -309,6 +403,28 @@ export const EquipmentSelectorStore = signalStore(
         setFieldValue(rowId: string, fieldKey: string, value: string): void {
           const tagId = store.selectedTagId();
           if (!tagId) return;
+          if (tagId === EquipmentMagnitudeTagEnum.PESOS && fieldKey === 'municion' && value) {
+            const row = store.activeTagRows().find((item) => item.rowId === rowId);
+            const allowedSeries =
+              row && row.series.length > 0 ? row.series : store.activeSeriesOptions().map((option) => option.value);
+            const validMunitions = selectPlannedMunitionDenominations(
+              store.plannedMunitionConfigs(),
+              allowedSeries,
+              row?.disparos,
+            );
+            if (!validMunitions.some((option) => option.id === value)) return;
+          }
+          if (tagId === EquipmentMagnitudeTagEnum.PESOS && fieldKey === 'balanza' && value) {
+            const row = store.activeTagRows().find((item) => item.rowId === rowId);
+            if (
+              row &&
+              !getWeightBalanceAssignmentPairs(row, store.serieDisparoMap()).every((pair) =>
+                canAssignWeightBalanceToShot(rowId, value, pair.seriesId, pair.shotId),
+              )
+            ) {
+              return;
+            }
+          }
           updateTag(tagId, (s) => ({
             ...s,
             rows: s.rows.map((r) =>
@@ -322,7 +438,15 @@ export const EquipmentSelectorStore = signalStore(
           if (!tagId) return;
           updateTag(tagId, (s) => ({
             ...s,
-            rows: s.rows.map((r) => (r.rowId === rowId ? { ...r, series } : r)),
+            rows: s.rows.map((r) =>
+              r.rowId === rowId
+                ? {
+                    ...r,
+                    series,
+                    fieldValues: reconcileWeightMunitionSelection(r, series, r.disparos),
+                  }
+                : r,
+            ),
           }));
         },
 
@@ -331,11 +455,20 @@ export const EquipmentSelectorStore = signalStore(
           if (!tagId) return;
           updateTag(tagId, (s) => ({
             ...s,
-            rows: s.rows.map((r) =>
-              r.rowId === rowId
-                ? { ...r, disparos: disparos.filter((id) => getDisparosBySeries(r.series).includes(id)) }
-                : r,
-            ),
+            rows: s.rows.map((r) => {
+              if (r.rowId !== rowId) return r;
+              const selectedShots = disparos.filter(
+                (id) =>
+                  getDisparosBySeries(r.series).includes(id) &&
+                  !isShotOptionDisabled(rowId, id) &&
+                  canAssignWeightBalanceToDisparo(r, id),
+              );
+              return {
+                ...r,
+                disparos: selectedShots,
+                fieldValues: reconcileWeightMunitionSelection(r, r.series, selectedShots),
+              };
+            }),
           }));
         },
 
@@ -344,14 +477,29 @@ export const EquipmentSelectorStore = signalStore(
           const series = selectedValues.includes(SELECT_ALL_SERIES_VALUE)
             ? allowedSeries
             : selectedValues.filter((value) => allowedSeries.includes(value));
-          const disparos = getDisparosBySeries(series);
+          const currentRow = store.activeTagRows().find((row) => row.rowId === rowId);
+          const rowWithSeries = currentRow ? { ...currentRow, series } : null;
+          const disparos = getDisparosBySeries(series).filter(
+            (id) =>
+              !isShotOptionDisabled(rowId, id) &&
+              (!rowWithSeries || canAssignWeightBalanceToDisparo(rowWithSeries, id)),
+          );
 
           const tagId = store.selectedTagId();
           if (!tagId) return;
 
           updateTag(tagId, (s) => ({
             ...s,
-            rows: s.rows.map((r) => (r.rowId === rowId ? { ...r, series, disparos } : r)),
+            rows: s.rows.map((r) =>
+              r.rowId === rowId
+                ? {
+                    ...r,
+                    series,
+                    disparos,
+                    fieldValues: reconcileWeightMunitionSelection(r, series, disparos),
+                  }
+                : r,
+            ),
           }));
         },
 
@@ -361,11 +509,48 @@ export const EquipmentSelectorStore = signalStore(
           updateTag(tagId, (s) => ({ ...s, pageIndex }));
         },
 
+        isFieldOptionDisabled(rowId: string, fieldKey: string, itemId: string): boolean {
+          const rows = store.activeTagRows();
+          if (store.selectedTagId() === EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL) {
+            const selectedShots = rows.find((row) => row.rowId === rowId)?.disparos ?? [];
+            return rows.some(
+              (row) =>
+                row.rowId !== rowId &&
+                row.fieldValues[fieldKey] === itemId &&
+                row.disparos.some((shotId) => selectedShots.includes(shotId)),
+            );
+          }
+          if (store.selectedTagId() === EquipmentMagnitudeTagEnum.PESOS && fieldKey === 'balanza') {
+            const row = rows.find((item) => item.rowId === rowId);
+            if (!row || row.fieldValues[fieldKey] === itemId) return false;
+            return getWeightBalanceAssignmentPairs(row, store.serieDisparoMap()).some(
+              (pair) => !canAssignWeightBalanceToShot(rowId, itemId, pair.seriesId, pair.shotId),
+            );
+          }
+          return false;
+        },
+
+        isShotOptionDisabled,
+
         getItemsByCategory(
           categoryId: EquipmentTypeEnum | string | '',
           series?: readonly string[],
+          disparos?: readonly string[],
+          assignedItemId?: string,
         ): Array<{ id: string; label: string }> {
           if (!categoryId) return [];
+          if (categoryId === EquipmentTypeEnum.MUNITION) {
+            if (store.selectedTagId() !== EquipmentMagnitudeTagEnum.PESOS) return [];
+            const selectedSeries =
+              series?.length > 0 ? series : store.activeSeriesOptions().map((option) => option.value);
+            const options = selectPlannedMunitionDenominations(
+              store.plannedMunitionConfigs(),
+              selectedSeries,
+              disparos,
+              assignedItemId,
+            );
+            return options;
+          }
           if (categoryId === 'magnitud') {
             const tagId = store.selectedTagId();
             if (tagId === EquipmentMagnitudeTagEnum.LONGITUD) {
@@ -407,6 +592,7 @@ export const EquipmentSelectorStore = signalStore(
     onInit(
       store,
       planningService = inject(EquipmentPlanningService),
+      planningMunitionsService = inject(PlanningMunitionsService),
       equipmentSelectionService = inject(EquipmentSelectionService),
     ) {
       // Dispara la carga remota cuando cambia fireTrialId
@@ -414,6 +600,7 @@ export const EquipmentSelectorStore = signalStore(
         const trialId = store.fireTrialId();
         if (trialId) {
           planningService.load(trialId);
+          planningMunitionsService.load(trialId);
           equipmentSelectionService.getEquipmentSelector(trialId);
         }
       });

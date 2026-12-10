@@ -7,6 +7,7 @@ import type {
   PlanningChange,
   PlanningChangeRow,
   PlanningChangeSection,
+  PlanningChangesResponse,
   PlanningChangesSaveResult,
   PlanningDetectedChange,
 } from '../../execution/models/planning-changes.models';
@@ -60,8 +61,8 @@ function errorMessage(): string {
   return 'TRIAL_EXECUTION.PLANNING_MODIFICATION.MESSAGES.SAVE_ERROR';
 }
 
-function identity(resourceType: string, resourceId: string, field: string): string {
-  return `${resourceType}:${resourceId}:${field}`;
+function identity(resourceType: string, resourceId: string | null, field: string | null): string {
+  return `${resourceType}:${resourceId ?? ''}:${field ?? ''}`;
 }
 
 function sectionForResource(resourceType: PlanningChange['resourceType']): PlanningChangeSection {
@@ -75,6 +76,8 @@ function sectionForResource(resourceType: PlanningChange['resourceType']): Plann
       return 'munitions';
     case 'ARMAMENT':
       return 'armament';
+    case 'SERIES_MEASURE':
+      return 'measures';
   }
 }
 
@@ -96,7 +99,7 @@ export const PlanningChangesStore = signalStore(
       const overrides = store.remoteChangeOverrides();
       return allRemoteChanges().map((change) => ({
         ...change,
-        ...(overrides[change.id] ?? {}),
+        ...(overrides[change.id] ? { requestedByClient: overrides[change.id].requestClient } : {}),
         section: sectionForResource(change.resourceType),
         selectedForApply: selectedIds.has(change.id),
       }));
@@ -104,7 +107,7 @@ export const PlanningChangesStore = signalStore(
     const selectedRemoteChanges = computed(() =>
       remoteRows().flatMap((change) =>
         change.status === 'DRAFT' && change.selectedForApply
-          ? [{ id: change.id, requiresApproval: change.requiresApproval, requestClient: change.requestClient }]
+          ? [{ id: change.id, requiresApproval: change.requiresApproval, requestedByClient: change.requestedByClient }]
           : [],
       ),
     );
@@ -126,7 +129,7 @@ export const PlanningChangesStore = signalStore(
     const hasInvalidClassifications = computed(
       () =>
         localChanges().some((change) => change.requiresApproval && change.requestClient) ||
-        selectedRemoteChanges().some((change) => change.requiresApproval && change.requestClient),
+        selectedRemoteChanges().some((change) => change.requiresApproval && change.requestedByClient),
     );
     const hasUnsavedChanges = computed(() => localChanges().length > 0 || selectedRemoteChanges().length > 0);
     const hasDraftConflict = computed(() => {
@@ -142,7 +145,43 @@ export const PlanningChangesStore = signalStore(
           remoteKeys.has(identity(change.resourceType, change.resourceId, change.field)),
       );
     });
-    const canEdit = computed(
+    const canSaveSection = (section: PlanningChangeSection): boolean => {
+      const changes = store.sectionChanges()[section] ?? [];
+      if (
+        changes.length === 0 ||
+        changes.some((change) => !change.persistable) ||
+        store.invalidSections().includes(section) ||
+        store.isSaving() ||
+        store.savePhase() !== 'idle' ||
+        (resource.hasValue() && hasPendingChanges())
+      ) {
+        return false;
+      }
+
+      const remoteDraftKeys = new Set(
+        remoteChanges()
+          .filter((change) => change.status === 'DRAFT')
+          .map((change) => identity(change.resourceType, change.resourceId, change.field)),
+      );
+      return (
+        changes.every((change) => !change.requiresApproval || !change.requestClient) &&
+        !changes.some(
+          (change) =>
+            !!change.resourceType &&
+            !!change.resourceId &&
+            remoteDraftKeys.has(identity(change.resourceType, change.resourceId, change.field)),
+        )
+      );
+    };
+    const sectionSaveAvailability = computed<Partial<Record<PlanningChangeSection, boolean>>>(() => {
+      const availability: Partial<Record<PlanningChangeSection, boolean>> = {};
+      for (const section of REQUIRED_PLANNING_SECTIONS) {
+        availability[section] = canSaveSection(section);
+      }
+      return availability;
+    });
+    // Pending remote changes block HTTP writes, not local edits of unexecuted shots.
+    const canPersistChanges = computed(
       () =>
         !resource.error() &&
         resource.hasValue() &&
@@ -153,15 +192,22 @@ export const PlanningChangesStore = signalStore(
     );
     const canSave = computed(
       () =>
-        (localChanges().length > 0 || selectedRemoteChanges().length > 0) &&
-        !hasUnpersistableChanges() &&
+        selectedRemoteChanges().length > 0 &&
         !hasDraftConflict() &&
-        !hasInvalidClassifications() &&
-        store.invalidSections().length === 0 &&
-        canEdit() &&
-        isReady(),
+        !selectedRemoteChanges().some((change) => change.requiresApproval && change.requestedByClient) &&
+        canPersistChanges() &&
+        !resource.error() &&
+        resource.hasValue() &&
+        !resource.isLoading(),
     );
-    const rows = computed(() => [...remoteRows(), ...localChanges()]);
+    const rows = computed(() => remoteRows());
+
+    /*
+     * Previously, unsaved local diffs were merged into the Modifications table:
+     * const rows = computed(() => [...remoteRows(), ...localChanges()]);
+     * Keep this behavior documented, but show only server GET results now that each planning tab
+     * creates its DRAFT before the user visits Modifications.
+     */
 
     return {
       localChanges,
@@ -170,6 +216,7 @@ export const PlanningChangesStore = signalStore(
       remoteRows,
       selectedRemoteChanges,
       rows,
+      sectionSaveAvailability,
       isReady,
       hasPendingChanges,
       hasUnpersistableChanges,
@@ -178,7 +225,7 @@ export const PlanningChangesStore = signalStore(
       hasInvalidClassifications,
       hasUnsavedChanges,
       hasDraftConflict,
-      canEdit,
+      canPersistChanges,
       canSave,
     };
   }),
@@ -207,7 +254,7 @@ export const PlanningChangesStore = signalStore(
     ]),
   })),
   withMethods((store) => {
-    const finishApply = async (result: PlanningChange[]): Promise<PlanningChangesSaveResult> => {
+    const finishApply = async (result: PlanningChangesResponse): Promise<PlanningChangesSaveResult> => {
       const acceptedCount = result.filter((change) => change.status === 'ACCEPTED').length;
       const pendingCount = result.filter((change) => change.status === 'PENDING').length;
       const processedKeys = new Set(
@@ -269,9 +316,49 @@ export const PlanningChangesStore = signalStore(
     };
 
     return {
+      canSaveSection(section: PlanningChangeSection): boolean {
+        return store.sectionSaveAvailability()[section] ?? false;
+      },
+
+      async saveSection(section: PlanningChangeSection): Promise<PlanningChangesResponse | null> {
+        if (!store.sectionSaveAvailability()[section]) return null;
+        const fireTrialId = store.fireTrialId();
+        if (!fireTrialId) return null;
+        const changes = [...(store.sectionChanges()[section] ?? [])];
+        if (changes.length === 0) return null;
+
+        patchState(store, { isSaving: true, savePhase: 'creating', error: null });
+        try {
+          const created = await store._service.create(fireTrialId, toCreatePlanningChangesRequest(changes));
+          if (created.length !== changes.length) {
+            patchState(store, { isSaving: false, savePhase: 'idle', error: errorMessage() });
+            return null;
+          }
+
+          const savedKeys = new Set(changes.map((change) => change.key));
+          patchState(store, {
+            sectionChanges: {
+              ...store.sectionChanges(),
+              [section]: (store.sectionChanges()[section] ?? []).filter((change) => !savedKeys.has(change.key)),
+            },
+            isSaving: false,
+            savePhase: 'idle',
+            error: null,
+          });
+          return created;
+        } catch {
+          patchState(store, { isSaving: false, savePhase: 'idle', error: errorMessage() });
+          return null;
+        }
+      },
+
       load(fireTrialId: string): void {
         patchState(store, { fireTrialId, error: null });
         store._service.load(fireTrialId);
+      },
+
+      initialize(fireTrialId: string): void {
+        patchState(store, { fireTrialId, error: null });
       },
 
       reload(): void {
@@ -283,7 +370,6 @@ export const PlanningChangesStore = signalStore(
         changes: ReadonlyArray<PlanningDetectedChange>,
         valid = true,
       ): void {
-        if (store.hasPendingChanges()) return;
         const previous = store.sectionChanges()[section] ?? [];
         const previousByKey = new Map(previous.map((change) => [change.key, change]));
         const updated = changes.map((change) => {
@@ -363,33 +449,16 @@ export const PlanningChangesStore = signalStore(
         const fireTrialId = store.fireTrialId();
         if (!fireTrialId) return null;
 
-        const localChanges = [...store.localChanges()];
         const remoteItems = [...store.selectedRemoteChanges()];
+        if (remoteItems.length === 0) return null;
         patchState(store, {
           isSaving: true,
-          savePhase: localChanges.length > 0 ? 'creating' : 'applying',
-          createdLocalChanges: localChanges,
+          savePhase: 'applying',
           createdRemoteChanges: remoteItems,
           error: null,
         });
 
         try {
-          if (localChanges.length > 0) {
-            const createdChanges = await store._service.create(
-              fireTrialId,
-              toCreatePlanningChangesRequest(localChanges),
-            );
-            if (createdChanges.length !== localChanges.length) {
-              patchState(store, {
-                createdChanges: [...createdChanges],
-                savePhase: 'recovery-required',
-                isSaving: false,
-                error: 'TRIAL_EXECUTION.PLANNING_MODIFICATION.MESSAGES.RECOVERY_REQUIRED',
-              });
-              return null;
-            }
-            patchState(store, { createdChanges: [...createdChanges], savePhase: 'applying' });
-          }
           return await applyAttempt();
         } catch {
           const phase = store.savePhase() === 'applying' ? 'recovery-required' : 'idle';

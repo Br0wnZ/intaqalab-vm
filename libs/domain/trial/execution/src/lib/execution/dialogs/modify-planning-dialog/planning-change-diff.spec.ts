@@ -307,7 +307,7 @@ describe('diffPlanningFormSnapshot', () => {
     ]);
   });
 
-  it('should detect measure changes by measure id without assigning unsupported HTTP resource type', () => {
+  it('should detect measure changes by persisted series-measure identity', () => {
     const event: PlanningFormSnapshotEvent = {
       section: 'measures',
       baseline: { series: [{ id: 'series-1', topografia: [{ id: 'measure-1', minLimit: 1 }] }] },
@@ -321,8 +321,9 @@ describe('diffPlanningFormSnapshot', () => {
         field: 'minLimit',
         previousValue: 1,
         newValue: 2,
-        resourceType: null,
-        persistable: false,
+        resourceType: 'SERIES_MEASURE',
+        seriesId: 'series-1',
+        persistable: true,
       }),
     ]);
   });

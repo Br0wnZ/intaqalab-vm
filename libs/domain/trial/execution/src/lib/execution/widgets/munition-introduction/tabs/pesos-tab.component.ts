@@ -5,6 +5,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MEASURE_UNIT_LABELS, WeightUnitEnum } from '@intaqalab/models';
 import { InputSelect, IntaIconComponent, StopClick } from '@intaqalab/ui';
 import { deepEqual } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -12,7 +13,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { ExecutionStore, type MunitionIntroWeightState } from '../../../../+state/execution.store';
 import { injectBalanceEquipments } from '../inject-balance-equipments';
 import type { InputFieldValue } from '../munition-introduction';
-import { resolveBalanceKey } from '../munition-introduction.mapper';
+import { resolveBalanceKey, toDateTimeLocalInput } from '../munition-introduction.mapper';
 
 export interface WeightFormModel {
   componente: string | null;
@@ -42,7 +43,7 @@ interface BalanceFields {
     StopClick,
   ],
   template: `
-    <div class="flex-1 grid grid-cols-2 lg:grid-cols-4 gap-x-2 gap-x-2 gap-y-1 min-h-0 content-start">
+    <div class="flex-1 grid grid-cols-2 lg:grid-cols-4 gap-x-2 gap-y-1 min-h-0 items-center">
       <!-- Componente -->
       <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-full">
         <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.COMPONENTE_LABEL' | translate }}</mat-label>
@@ -81,16 +82,36 @@ interface BalanceFields {
           [opciones]="gramosOptions"
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_PLACEHOLDER' | translate"
           [value]="weightField()"
+          [disabled]="!canEditWeightData()"
           (valueChange)="weightField.set($event)"
         />
       } @else {
-        <ui-input-select
-          [label]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_ANADIDO_LABEL' | translate"
-          [opciones]="gramosOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_ANADIDO_PLACEHOLDER' | translate"
-          [value]="weightAddedField()"
-          (valueChange)="weightAddedField.set($event)"
-        />
+        <div class="flex flex-col justify-center gap-y-1 lg:row-span-2">
+          <ui-input-select
+            [label]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_LABEL' | translate"
+            [opciones]="gramosOptions"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_PLACEHOLDER' | translate"
+            [value]="plannedWeight() ?? weightField()"
+            [disabled]="!canEditWeightData() || plannedWeight() !== null"
+            (valueChange)="weightField.set($event)"
+          />
+          <ui-input-select
+            [label]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_RETIRADO_LABEL' | translate"
+            [opciones]="gramosOptions"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_RETIRADO_PLACEHOLDER' | translate"
+            [value]="weightRemovedField()"
+            [disabled]="!canEditWeightData()"
+            (valueChange)="weightRemovedField.set($event)"
+          />
+          <ui-input-select
+            [label]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_ANADIDO_LABEL' | translate"
+            [opciones]="gramosOptions"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_ANADIDO_PLACEHOLDER' | translate"
+            [value]="weightAddedField()"
+            [disabled]="!canEditWeightData()"
+            (valueChange)="weightAddedField.set($event)"
+          />
+        </div>
       }
 
       <!-- Observations -->
@@ -100,6 +121,7 @@ interface BalanceFields {
           matInput
           rows="4"
           class="!resize-none"
+          [disabled]="!canEditWeightData()"
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.OBSERVACIONES_PLACEHOLDER' | translate"
           [value]="observationsField() ?? ''"
           (input)="observationsField.set($any($event.target).value || null)"
@@ -109,54 +131,45 @@ interface BalanceFields {
       <!-- Row 2 -->
 
       <!-- Weighing date-time -->
-      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-full self-end">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-full">
         <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_LABEL' | translate }}</mat-label>
         <input
           id="munition-weighing-date-time"
           matInput
           type="datetime-local"
-          step="60"
+          step="1"
+          [disabled]="!canEditWeightData()"
           [value]="weighingDateTimeField() ?? ''"
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_BTN' | translate"
           (click)="openWeighingDateTimePicker(weighingDateTimeInput)"
           (input)="weighingDateTimeField.set($any($event.target).value || null)"
           #weighingDateTimeInput
         />
-        <button mat-icon-button matSuffix type="button" (click)="captureWeighingDateTime()">
+        <button
+          mat-icon-button
+          matSuffix
+          type="button"
+          [disabled]="!canEditWeightData()"
+          (click)="captureWeighingDateTime()"
+        >
           <mat-icon class="!text-[16px] text-slate-400">schedule</mat-icon>
         </button>
       </mat-form-field>
 
       <!-- Weighing range (read-only, from API) -->
-      <div class="flex flex-col gap-1">
-        <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-          {{ 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.RANGO_PESADA_LABEL' | translate }}
-        </span>
-        <div class="flex h-[44px] rounded-lg border border-slate-200 overflow-hidden">
-          <div class="flex-1 flex items-center px-3 bg-white">
-            <span class="text-sm font-semibold text-green-600 tabular-nums">
-              {{ weighingRangeValue() ?? '—' }}
-            </span>
-          </div>
-          <div
-            class="flex items-center gap-0.5 px-2 border-l border-slate-200 bg-slate-50 text-xs font-medium text-slate-600 min-h-[44px] justify-center"
-          >
-            {{ weighingRangeUnit() ?? '—' }}
-            <mat-icon class="!text-[14px] !w-[14px] !h-[14px]">expand_more</mat-icon>
-          </div>
-        </div>
-      </div>
-
-      <!-- Weight removed (powder only) -->
-      @if (isPolvo()) {
-        <ui-input-select
-          [label]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_RETIRADO_LABEL' | translate"
-          [opciones]="gramosOptions"
-          [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.PESO_RETIRADO_PLACEHOLDER' | translate"
-          [value]="weightRemovedField()"
-          (valueChange)="weightRemovedField.set($event)"
+      <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
+        <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.RANGO_PESADA_LABEL' | translate }}</mat-label>
+        <input
+          id="munition-weighing-range"
+          matInput
+          type="text"
+          readonly
+          [disabled]="!canEditWeightData()"
+          [value]="weighingRangeValue() ?? ''"
+          [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.RANGO_PESADA_PLACEHOLDER' | translate"
         />
-      }
+        <span matTextSuffix>{{ weighingRangeUnit() ?? '—' }}</span>
+      </mat-form-field>
     </div>
   `,
 })
@@ -170,6 +183,10 @@ export class MunitionPesosTabComponent {
     balance: this.#store.munitionIntroduction().weight.balance,
   });
   readonly weightForm = form(this.weightFormModel);
+  readonly canEditWeightData = computed(() => {
+    const { componente, balance } = this.weightFormModel();
+    return Boolean(componente && balance);
+  });
 
   #numToField(value: number | null, unit: string): InputFieldValue {
     return value !== null ? { value: value.toString(), unit } : null;
@@ -182,17 +199,19 @@ export class MunitionPesosTabComponent {
   }
 
   readonly weightField = signal<InputFieldValue>(
-    this.#numToField(this.#store.munitionIntroduction().weight.weight, 'g'),
+    this.#numToField(this.#store.munitionIntroduction().weight.weight, MEASURE_UNIT_LABELS[WeightUnitEnum.G]),
   );
   readonly weightAddedField = signal<InputFieldValue>(
-    this.#numToField(this.#store.munitionIntroduction().weight.weightAdded, 'g'),
+    this.#numToField(this.#store.munitionIntroduction().weight.weightAdded, MEASURE_UNIT_LABELS[WeightUnitEnum.G]),
   );
   readonly weightRemovedField = signal<InputFieldValue>(
-    this.#numToField(this.#store.munitionIntroduction().weight.weightRemoved, 'g'),
+    this.#numToField(this.#store.munitionIntroduction().weight.weightRemoved, MEASURE_UNIT_LABELS[WeightUnitEnum.G]),
   );
 
   readonly observationsField = signal<string | null>(this.#store.munitionIntroduction().weight.observations);
-  readonly weighingDateTimeField = signal<string | null>(this.#store.munitionIntroduction().weight.weighingDateTime);
+  readonly weighingDateTimeField = signal<string | null>(
+    toDateTimeLocalInput(this.#store.munitionIntroduction().weight.weighingDateTime),
+  );
 
   // ── Active balance tracking (decoupled from immediate formField model update) ──
   readonly #activeBalanceKey = signal<string | null>(this.#store.munitionIntroduction().weight.balance);
@@ -213,7 +232,7 @@ export class MunitionPesosTabComponent {
       weightAdded: entry?.weightAdded ?? null,
       weightRemoved: entry?.weightRemoved ?? null,
       observations: entry?.observations ?? null,
-      weighingDateTime: entry?.weighingDateTime ? entry.weighingDateTime.substring(0, 16) : null,
+      weighingDateTime: toDateTimeLocalInput(entry?.weighingDateTime),
     };
   }
 
@@ -277,11 +296,12 @@ export class MunitionPesosTabComponent {
   readonly isValid = computed(() => this.weightForm().valid());
 
   readonly gramosOptions = [
-    { value: 'g', label: 'g' },
-    { value: 'kg', label: 'kg' },
+    { value: MEASURE_UNIT_LABELS[WeightUnitEnum.G], label: MEASURE_UNIT_LABELS[WeightUnitEnum.G] },
+    { value: MEASURE_UNIT_LABELS[WeightUnitEnum.KG], label: MEASURE_UNIT_LABELS[WeightUnitEnum.KG] },
   ];
 
   readonly componenteOptions = input<Array<{ value: string; label: string; category?: string }>>([]);
+  readonly plannedWeight = input<InputFieldValue>(null);
 
   readonly #balances = injectBalanceEquipments(
     () => {
@@ -316,7 +336,7 @@ export class MunitionPesosTabComponent {
     return injectedOptions.map((opt) => ({
       value: opt.value,
       label: opt.label,
-      unit: opt.unit ?? weightUnitByBalanceId.get(opt.value) ?? 'g',
+      unit: opt.unit ?? weightUnitByBalanceId.get(opt.value) ?? MEASURE_UNIT_LABELS[WeightUnitEnum.G],
     }));
   });
 
@@ -390,7 +410,7 @@ export class MunitionPesosTabComponent {
   }
 
   captureWeighingDateTime(): void {
-    this.weighingDateTimeField.set(new Date().toISOString().substring(0, 16));
+    this.weighingDateTimeField.set(toDateTimeLocalInput(new Date().toISOString()));
   }
 
   openWeighingDateTimePicker(input: HTMLInputElement): void {
@@ -450,16 +470,22 @@ export class MunitionPesosTabComponent {
       componente: preserveComponent ? m.componente : data.componente !== undefined ? data.componente : m.componente,
       balance: data.balance !== undefined ? data.balance : m.balance,
     }));
-    this.weightField.set(data.weight !== undefined && data.weight !== null ? this.#numToField(data.weight, 'g') : null);
+    this.weightField.set(
+      data.weight !== undefined && data.weight !== null
+        ? this.#numToField(data.weight, MEASURE_UNIT_LABELS[WeightUnitEnum.G])
+        : null,
+    );
     this.weightAddedField.set(
-      data.weightAdded !== undefined && data.weightAdded !== null ? this.#numToField(data.weightAdded, 'g') : null,
+      data.weightAdded !== undefined && data.weightAdded !== null
+        ? this.#numToField(data.weightAdded, MEASURE_UNIT_LABELS[WeightUnitEnum.G])
+        : null,
     );
     this.weightRemovedField.set(
       data.weightRemoved !== undefined && data.weightRemoved !== null
-        ? this.#numToField(data.weightRemoved, 'g')
+        ? this.#numToField(data.weightRemoved, MEASURE_UNIT_LABELS[WeightUnitEnum.G])
         : null,
     );
     this.observationsField.set(data.observations ?? null);
-    this.weighingDateTimeField.set(data.weighingDateTime ? data.weighingDateTime.substring(0, 16) : null);
+    this.weighingDateTimeField.set(toDateTimeLocalInput(data.weighingDateTime));
   }
 }

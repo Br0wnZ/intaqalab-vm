@@ -15,14 +15,9 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { EquipmentSelectionService } from '../../data-access';
 import { EquipmentPlanningService } from '../../services/equipment-planning.service';
 import { ReadonlyContentDirective } from '../directives/readonly-content.directive';
-import type {
-  EquipmentItemSelection,
-  EquipmentSelectorDialogData,
-  EquipmentSelectorDialogResult,
-  EquipmentTypeEnum,
-} from '../models';
-import { EquipmentMagnitudeTagEnum } from '../models';
-import { SELECT_ALL_SERIES_VALUE } from './equipment-selector-dialog.mapper';
+import type { EquipmentItemSelection, EquipmentSelectorDialogData, EquipmentSelectorDialogResult } from '../models';
+import { EquipmentMagnitudeTagEnum, EquipmentTypeEnum } from '../models';
+import { SELECT_ALL_SERIES_VALUE, getWeightBalanceAssignmentPairs } from './equipment-selector-dialog.mapper';
 import { EquipmentSelectorStore } from './equipment-selector.store';
 
 export type { EquipmentSelectorDialogData, EquipmentSelectorDialogResult } from '../models';
@@ -173,19 +168,39 @@ export type EquipmentItemSelectionEntry = EquipmentItemSelection;
                           <mat-select
                             uiValueTooltip
                             [uiValueTooltipValue]="
-                              getFieldOptionLabel(row.rowId, field.key, field.sourceCategoryId, row.series)
+                              getFieldOptionLabel(
+                                row.rowId,
+                                field.key,
+                                field.sourceCategoryId,
+                                row.series,
+                                row.disparos
+                              )
                             "
                             [id]="'equipment-' + selectedTagId() + '-' + row.rowId + '-' + field.key"
                             [disabled]="
                               field.sourceCategoryId === 'municion' ||
+                              (field.sourceCategoryId === munitionCategoryId && selectedTagId() !== weightTagId) ||
                               (field.sourceCategoryId === 'magnitud' && !isMagnitudeFieldEnabled(selectedTagId()))
                             "
                             [value]="getFieldValue(row.rowId, field.key)"
                             [panelWidth]="null"
                             (selectionChange)="setFieldValue(row.rowId, field.key, $event.value)"
                           >
-                            @for (opt of getItemsByCategory(field.sourceCategoryId, row.series); track opt.id) {
-                              <mat-option [value]="opt.id">{{ opt.label }}</mat-option>
+                            @for (
+                              opt of getItemsByCategory(
+                                field.sourceCategoryId,
+                                row.series,
+                                row.disparos,
+                                getFieldValue(row.rowId, field.key)
+                              );
+                              track opt.id
+                            ) {
+                              <mat-option
+                                [value]="opt.id"
+                                [disabled]="isFieldOptionDisabled(row.rowId, field.key, opt.id)"
+                              >
+                                {{ opt.label }}
+                              </mat-option>
                             }
                           </mat-select>
                           <!-- @if (
@@ -247,7 +262,9 @@ export type EquipmentItemSelectionEntry = EquipmentItemSelection;
                         (selectionChange)="setRowDisparos(row.rowId, $event.value)"
                       >
                         @for (opt of getShotOptions(row.series); track opt.value) {
-                          <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                          <mat-option [value]="opt.value" [disabled]="isShotOptionDisabled(row.rowId, opt.value)">
+                            {{ opt.label }}
+                          </mat-option>
                         }
                       </mat-select>
                     </mat-form-field>
@@ -312,6 +329,8 @@ export class EquipmentSelectorDialog {
 
   readonly selectAllSeriesValue = SELECT_ALL_SERIES_VALUE;
   readonly lengthTagId = EquipmentMagnitudeTagEnum.LONGITUD;
+  readonly weightTagId = EquipmentMagnitudeTagEnum.PESOS;
+  readonly munitionCategoryId = EquipmentTypeEnum.MUNITION;
 
   // ── View State Signals ────────────────────────────────────────────────────────
   readonly isLoading = computed(() => this.#store.isLoading());
@@ -348,8 +367,14 @@ export class EquipmentSelectorDialog {
   getItemsByCategory(
     categoryId: EquipmentTypeEnum | string | '',
     series?: readonly string[],
+    disparos?: readonly string[],
+    assignedItemId?: string,
   ): Array<{ id: string; label: string }> {
-    return this.#store.getItemsByCategory(categoryId, series);
+    return this.#store.getItemsByCategory(categoryId, series, disparos, assignedItemId);
+  }
+
+  isFieldOptionDisabled(rowId: string, fieldKey: string, itemId: string): boolean {
+    return this.#store.isFieldOptionDisabled(rowId, fieldKey, itemId);
   }
 
   getFieldOptionLabel(
@@ -357,13 +382,18 @@ export class EquipmentSelectorDialog {
     fieldKey: string,
     categoryId: EquipmentTypeEnum | string | '',
     series?: readonly string[],
+    disparos?: readonly string[],
   ): string {
     const value = this.getFieldValue(rowId, fieldKey);
-    return this.getItemsByCategory(categoryId, series).find((item) => item.id === value)?.label ?? '';
+    return this.getItemsByCategory(categoryId, series, disparos, value).find((item) => item.id === value)?.label ?? '';
   }
 
   getShotOptions(series: readonly string[]): EquipmentSelectorDialogData['disparoOptions'] {
     return this.#store.getShotOptions(series);
+  }
+
+  isShotOptionDisabled(rowId: string, shotId: string): boolean {
+    return this.#store.isShotOptionDisabled(rowId, shotId);
   }
 
   getShotOptionLabels(selectedValues: readonly string[], series: readonly string[]): string {
@@ -390,7 +420,32 @@ export class EquipmentSelectorDialog {
   }
 
   getFieldValue(rowId: string, fieldKey: string): string {
-    return this.activeTagRows().find((r) => r.rowId === rowId)?.fieldValues[fieldKey] ?? '';
+    const rows = this.activeTagRows();
+    const row = rows.find((item) => item.rowId === rowId);
+    const value = row?.fieldValues[fieldKey];
+    if (value || fieldKey !== 'municion' || this.selectedTagId() !== this.weightTagId || !row) {
+      return value ?? '';
+    }
+
+    const assignmentPairs = getWeightBalanceAssignmentPairs(row, this.data.serieDisparoMap ?? {});
+    if (!assignmentPairs.length) return '';
+
+    const assignedMunitions = new Set(
+      rows.flatMap((candidate) => {
+        const munitionId = candidate.fieldValues['municion'];
+        if (!munitionId) return [];
+
+        const munitionPairs = getWeightBalanceAssignmentPairs(candidate, this.data.serieDisparoMap ?? {});
+        const coversRow = assignmentPairs.every((pair) =>
+          munitionPairs.some(
+            (munitionPair) => munitionPair.seriesId === pair.seriesId && munitionPair.shotId === pair.shotId,
+          ),
+        );
+        return coversRow ? [munitionId] : [];
+      }),
+    );
+
+    return assignedMunitions.size === 1 ? ([...assignedMunitions][0] ?? '') : '';
   }
 
   setFieldValue(rowId: string, fieldKey: string, value: string): void {

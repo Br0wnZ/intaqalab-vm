@@ -1,12 +1,14 @@
 import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
 
-import type { SeguridadState } from '../execution-state.models';
+import type { SeguridadShotDraft, SeguridadState } from '../execution-state.models';
 
 interface SeguridadSlice {
   seguridad: SeguridadState;
+  seguridadShotDrafts: Record<string, SeguridadShotDraft>;
 }
 
 const initialState: SeguridadSlice = {
+  seguridadShotDrafts: {},
   seguridad: {
     serie: 'funcionamiento-1',
     disparo: 'disparo-3',
@@ -47,6 +49,50 @@ export function withSeguridad() {
   return signalStoreFeature(
     withState(initialState),
     withMethods((store) => ({
+      /** Inicializa draft y baseline del disparo sin sobrescribir datos ya editados. */
+      initializeSeguridadShotDraft(key: string, initial: SeguridadState): void {
+        patchState(store, (state) => {
+          if (state.seguridadShotDrafts[key]) return {};
+          const snapshot = structuredClone(initial);
+          return {
+            seguridadShotDrafts: {
+              ...state.seguridadShotDrafts,
+              [key]: { draft: snapshot, baseline: structuredClone(snapshot) },
+            },
+          };
+        });
+      },
+
+      /** Conserva edición local; mantiene baseline hasta guardar explícitamente. */
+      updateSeguridadShotDraft(key: string, draft: SeguridadState): void {
+        patchState(store, (state) => {
+          const existing = state.seguridadShotDrafts[key];
+          const clonedDraft = structuredClone(draft);
+          return {
+            seguridadShotDrafts: {
+              ...state.seguridadShotDrafts,
+              [key]: {
+                draft: clonedDraft,
+                baseline: existing ? existing.baseline : structuredClone(clonedDraft),
+              },
+            },
+          };
+        });
+      },
+
+      /** Confirma draft actual como baseline tras guardar. */
+      saveSeguridadShotDraft(key: string, stateForShot: SeguridadState): void {
+        patchState(store, (state) => {
+          const snapshot = structuredClone(stateForShot);
+          return {
+            seguridadShotDrafts: {
+              ...state.seguridadShotDrafts,
+              [key]: { draft: snapshot, baseline: structuredClone(snapshot) },
+            },
+          };
+        });
+      },
+
       /** Actualiza el estado del widget Seguridad */
       updateSeguridad(updates: Partial<SeguridadState>): void {
         patchState(store, (state) => ({

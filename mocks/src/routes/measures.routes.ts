@@ -3,6 +3,8 @@ import { Router } from 'express';
 
 import type { MeasureCatalogItem } from '../fixtures/measures';
 import { MEASURES_CATALOG, TRIAL_MEASURES } from '../fixtures/measures';
+import { getAcceptedChanges, resolveRevision } from '../fixtures/trial-planning/planning-revision';
+import { projectMeasures } from '../fixtures/trial-planning/planning-revision-projectors';
 import { getPagination } from '../utils';
 
 const measuresRouter = Router({ mergeParams: true });
@@ -162,8 +164,12 @@ measuresRouter.delete('/measures/:measureId/favorite', (req: Request, res: Respo
 measuresRouter.get(
   ['/fire-trials/:fireTrialId/planning/measures', '/:centerId/fire-trials/:fireTrialId/planning/measures'],
   (req: Request, res: Response) => {
-    // En un mock real, filtraríamos por fireTrialId si tuviéramos múltiples fixtures
-    res.json(TRIAL_MEASURES);
+    const fireTrialId = req.params['fireTrialId'];
+    if (resolveRevision(req) === 'baseline') {
+      res.json(TRIAL_MEASURES);
+      return;
+    }
+    res.json(projectMeasures(TRIAL_MEASURES, getAcceptedChanges(fireTrialId, 'SERIES_MEASURE')));
   },
 );
 

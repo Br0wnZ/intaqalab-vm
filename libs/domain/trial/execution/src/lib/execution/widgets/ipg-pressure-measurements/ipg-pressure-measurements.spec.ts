@@ -50,7 +50,8 @@ describe('IpgPressureMeasurements', () => {
         provideHttpClientTesting(),
         { provide: WidgetStateService, useValue: mockWidgetStateService },
         ExecutionStore,
-        ExecutionService, provideTranslateService(),
+        ExecutionService,
+        provideTranslateService(),
       ],
     });
 
@@ -110,6 +111,54 @@ describe('IpgPressureMeasurements', () => {
     );
     expect(store.medidasPresionIpg().pmax).toBe(3200.5);
     expect(fixture.componentInstance.formState().dirty).toBe(false);
+  });
+
+  it('hydrates, edits and saves every configured IPG pair for a shot', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const service = TestBed.inject(ShotIpgPressuresService);
+    const entries = [
+      {
+        ipgSensorId: 21081,
+        micromoduleId: 21082,
+        maxPressure: 3100,
+        observations: 'First sensor',
+      },
+      {
+        ipgSensorId: 21083,
+        micromoduleId: 21084,
+        maxPressure: 3185,
+        observations: 'Second sensor',
+      },
+    ];
+    const fetchSpy = vi.spyOn(service, 'fetchShotIpgPressures').mockResolvedValue({ ipgPressuresData: entries });
+    const updateSpy = vi.spyOn(service, 'updateShotIpgPressures').mockResolvedValue({ ipgPressuresData: entries });
+    store.setFireTrialId('trial-ipg');
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-a', disparo: 'shot-a' });
+
+    fixture.componentInstance.onDisparoSelected('shot-a');
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledWith('trial-ipg', 'series-a', 'shot-a'));
+    await vi.waitFor(() => expect(fixture.componentInstance['ipgPairOptions']()).toHaveLength(2));
+
+    expect(fixture.componentInstance['ipgPairOptions']()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ value: '21081|21082' }),
+        expect.objectContaining({ value: '21083|21084' }),
+      ]),
+    );
+
+    fixture.componentInstance['dataFormModel'].update((model) => ({ ...model, pmax: 3120 }));
+    fixture.componentInstance.onIpgPairSelected('21083|21084');
+    fixture.componentInstance['dataFormModel'].update((model) => ({ ...model, pmax: 3190 }));
+    await fixture.componentInstance.saveForm();
+
+    const payload = updateSpy.mock.calls[0]?.[3];
+    expect(payload?.ipgPressuresData).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ipgSensorId: 21081, micromoduleId: 21082, maxPressure: 3120 }),
+        expect.objectContaining({ ipgSensorId: 21083, micromoduleId: 21084, maxPressure: 3190 }),
+      ]),
+    );
   });
 
   it('resetForm restores values from the store', async () => {

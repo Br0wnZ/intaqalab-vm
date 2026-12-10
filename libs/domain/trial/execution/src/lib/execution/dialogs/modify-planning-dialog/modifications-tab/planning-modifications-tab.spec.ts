@@ -50,7 +50,7 @@ const remoteDraft: PlanningChangeRow = {
   newValue: 'New',
   status: 'DRAFT',
   requiresApproval: false,
-  requestClient: false,
+  requestedByClient: false,
   createdBy: 'user-1',
   createdAt: '2026-11-25T10:00:00Z',
   decidedBy: null,

@@ -28,17 +28,28 @@ export function toCreatePlanningChangesRequest(
 
   return {
     changes: changes.map((change) => {
-      if (!change.persistable || !change.resourceType || !change.resourceId || change.operation !== 'UPDATE') {
+      if (!change.persistable || !change.resourceType) {
         throw new Error(`Planning change ${change.key} cannot be serialized by the current API`);
+      }
+
+      const operation = change.operation === 'REMOVE' ? 'DELETE' : change.operation;
+      if (
+        (operation === 'UPDATE' && (!change.resourceId || !change.field)) ||
+        (operation === 'ADD' && (change.resourceType !== 'SERIES_MEASURE' || !change.seriesId)) ||
+        (operation === 'DELETE' && (change.resourceType !== 'SERIES_MEASURE' || !change.resourceId))
+      ) {
+        throw new Error(`Planning change ${change.key} does not meet the API requirements for ${operation}`);
       }
 
       return {
         resourceType: change.resourceType,
-        resourceId: change.resourceId,
-        field: change.field,
-        operation: 'UPDATE',
-        oldValue: serializePlanningChangeValue(change.previousValue),
-        newValue: serializePlanningChangeValue(change.newValue),
+        ...(operation !== 'ADD' && change.resourceId !== null ? { resourceId: change.resourceId } : {}),
+        ...(change.seriesId !== null && change.seriesId !== undefined ? { seriesId: change.seriesId } : {}),
+        ...(operation === 'UPDATE' ? { field: change.field } : {}),
+        operation,
+        oldValue: operation === 'UPDATE' ? serializePlanningChangeValue(change.previousValue) : null,
+        newValue:
+          operation === 'DELETE' ? null : (change.serializedNewValue ?? serializePlanningChangeValue(change.newValue)),
       };
     }),
   };
@@ -48,13 +59,9 @@ export function toApplyPlanningChangesRequest(
   createdChanges: ReadonlyArray<PlanningChange>,
   localChanges: ReadonlyArray<PlanningDetectedChange>,
 ): ApplyPlanningChangesRequest {
-  const byIdentity = new Map(
-    localChanges.map((change) => [`${change.resourceType}:${change.resourceId}:${change.field}`, change]),
-  );
-
   return {
-    changes: createdChanges.map((created) => {
-      const local = byIdentity.get(`${created.resourceType}:${created.resourceId}:${created.field}`);
+    changes: createdChanges.map((created, index) => {
+      const local = localChanges[index];
       if (!local) {
         throw new Error(`Created planning change ${created.id} does not match local edit`);
       }
@@ -64,7 +71,7 @@ export function toApplyPlanningChangesRequest(
       return {
         id: created.id,
         requiresApproval: local.requiresApproval,
-        requestClient: local.requestClient,
+        requestedByClient: local.requestClient,
       };
     }),
   };

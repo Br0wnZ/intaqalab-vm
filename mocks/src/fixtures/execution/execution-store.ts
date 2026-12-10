@@ -685,7 +685,7 @@ export function setShotVelocity(
   fireTrialId: string,
   seriesId: string,
   shotId: string,
-  payload: ShotVelocityItem[] | ShotVelocitiesResponse,
+  payload: ShotVelocityItem[],
 ): ShotVelocitiesResponse {
   const shotProgress = getShotProgress(seriesId, shotId);
   if (!shotProgress) {
@@ -696,16 +696,10 @@ export function setShotVelocity(
     throw new Error('SHOT_NOT_EDITABLE');
   }
 
-  const velocities: ShotVelocityItem[] = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload?.velocities)
-      ? payload.velocities
-      : [];
-
   const state = getOrCreateVelocitiesMap(fireTrialId);
   const key = `${seriesId}|${shotId}`;
   const updated: ShotVelocitiesResponse = {
-    velocities: velocities.map((v) => ({
+    velocities: payload.map((v) => ({
       radarDopplerId: v.radarDopplerId ?? null,
       antennaId: v.antennaId ?? null,
       initialVelocity: v.initialVelocity ?? null,

@@ -5,13 +5,13 @@ describe('munitions-utils', () => {
   it('should be getPayloadMunition create a MunitionStockPostModel', () => {
     const componentValue: any = {
       batch: 'batchCompo',
-      denominationId: { id: 'some IdY' } as any,
+      denominationId: 'some IdY',
       munitionTypeId: 'munitionTypeIdCompo',
     };
 
     const form: any = {
       batch: 'batch',
-      denominationId: { id: 'some IdX' } as any,
+      denominationId: 'some IdX',
       munitionTypeId: 'munitionTypeId',
       quantity: 1,
       generalData: {
@@ -32,12 +32,12 @@ describe('munitions-utils', () => {
       associatedComponents: [
         {
           batch: componentValue.batch,
-          denominationId: componentValue.denominationId.id,
+          denominationId: componentValue.denominationId,
           munitionTypeId: componentValue.munitionTypeId,
         },
       ],
       batch: form.batch,
-      denominationId: form.denominationId.id,
+      denominationId: form.denominationId,
       generalData: {
         clientId: form.generalData.clientId,
         entryDate: form.generalData.entryDate,
@@ -56,7 +56,7 @@ describe('munitions-utils', () => {
   it('should be getPayloadMunitionComponents create a MunitionComponentStockPostModel', () => {
     const componentValue: any = {
       batch: 'batchCompo',
-      denominationId: { id: 'some IdY' } as any,
+      denominationId: 'some IdY',
       munitionTypeId: 'munitionTypeIdCompo',
       quantity: 2,
     };
@@ -79,7 +79,7 @@ describe('munitions-utils', () => {
     expect(result).toStrictEqual([
       {
         batch: componentValue.batch,
-        denominationId: componentValue.denominationId.id,
+        denominationId: componentValue.denominationId,
         generalData: {
           clientId: form.generalData.clientId,
           entryDate: form.generalData.entryDate,

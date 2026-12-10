@@ -106,10 +106,12 @@ export class ShotVelocitiesService {
     shotId: string,
     body: ShotVelocitiesRequest,
   ): Promise<ShotVelocitiesResponse> {
+    // Snapshot del array completo: cambios posteriores en borrador no alteran PUT en curso.
+    const configurations = structuredClone(body);
     return firstValueFrom(
       this.#http.put<ShotVelocitiesResponse>(
         executionTrialUrl(this.#executionUrl, fireTrialId, 'velocities', 'series', seriesId, 'shots', shotId),
-        body,
+        configurations,
         skipConflictErrorToastOptions(),
       ),
     );

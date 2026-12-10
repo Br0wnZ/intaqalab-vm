@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 export type PlanningChangeResourceType =
-  'PLANNING_INFO' | 'SHOT_CONDITIONS' | 'MUNITION' | 'MUNITION_COMPONENT' | 'ARMAMENT';
+  'PLANNING_INFO' | 'SHOT_CONDITIONS' | 'MUNITION' | 'MUNITION_COMPONENT' | 'ARMAMENT' | 'SERIES_MEASURE';
 
 export type PlanningChangeStatus = 'DRAFT' | 'ACCEPTED' | 'PENDING' | 'REJECTED';
 
@@ -11,15 +11,15 @@ export interface PlanningChange {
   resourceId: string;
   seriesId: string | null;
   shotId: string | null;
-  field: string;
+  field: string | null;
   parameter?: string;
-  operation: 'UPDATE';
+  operation: 'UPDATE' | 'ADD' | 'DELETE';
   oldValue: string | null;
   newValue: string | null;
   affectedShots?: string[] | null;
   status: PlanningChangeStatus;
   requiresApproval: boolean;
-  requestClient: boolean;
+  requestedByClient: boolean;
   createdBy: string;
   createdAt: string;
   decidedBy: string | null;
@@ -28,9 +28,10 @@ export interface PlanningChange {
 
 export interface CreatePlanningChange {
   resourceType: PlanningChangeResourceType;
-  resourceId: string;
-  field: string;
-  operation: 'UPDATE';
+  resourceId?: string | null;
+  seriesId?: string | null;
+  field?: string | null;
+  operation: 'UPDATE' | 'ADD' | 'DELETE';
   oldValue?: string | null;
   newValue: string | null;
 }
@@ -65,7 +66,7 @@ function buildSeedChanges(): PlanningChange[] {
       affectedShots: [shotOneId],
       status: 'DRAFT',
       requiresApproval: false,
-      requestClient: false,
+      requestedByClient: false,
       createdBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
       createdAt: now,
       decidedBy: null,
@@ -86,7 +87,7 @@ function buildSeedChanges(): PlanningChange[] {
       affectedShots: ['D1', 'D2', 'D3', 'D4'],
       status: 'DRAFT',
       requiresApproval: true,
-      requestClient: false,
+      requestedByClient: false,
       createdBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
       createdAt: now,
       decidedBy: null,
@@ -107,7 +108,7 @@ function buildSeedChanges(): PlanningChange[] {
       affectedShots: ['D1', 'D2', 'D3', 'D4', 'D5'],
       status: 'DRAFT',
       requiresApproval: false,
-      requestClient: true,
+      requestedByClient: true,
       createdBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
       createdAt: now,
       decidedBy: null,
@@ -128,7 +129,7 @@ function buildSeedChanges(): PlanningChange[] {
       affectedShots: [shotOneId],
       status: 'DRAFT',
       requiresApproval: false,
-      requestClient: false,
+      requestedByClient: false,
       createdBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
       createdAt: now,
       decidedBy: null,
@@ -149,7 +150,7 @@ function buildSeedChanges(): PlanningChange[] {
       affectedShots: [shotOneId],
       status: 'ACCEPTED',
       requiresApproval: false,
-      requestClient: false,
+      requestedByClient: false,
       createdBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
       createdAt: now,
       decidedBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
@@ -170,7 +171,7 @@ function buildSeedChanges(): PlanningChange[] {
       affectedShots: [shotTwoId],
       status: 'PENDING',
       requiresApproval: true,
-      requestClient: false,
+      requestedByClient: false,
       createdBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
       createdAt: now,
       decidedBy: null,
@@ -191,7 +192,7 @@ function buildSeedChanges(): PlanningChange[] {
       affectedShots: ['D1', 'D2', 'D3'],
       status: 'REJECTED',
       requiresApproval: false,
-      requestClient: true,
+      requestedByClient: true,
       createdBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
       createdAt: now,
       decidedBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
@@ -223,17 +224,19 @@ export function createPlanningChanges(
 
   const batchKeys = new Set<string>();
   for (const input of inputs) {
-    const key = `${input.resourceType}:${input.resourceId}:${input.field}`;
+    const key = `${input.resourceType}:${input.resourceId ?? ''}:${input.seriesId ?? ''}:${input.field ?? ''}:${input.operation}`;
     if (batchKeys.has(key)) return null;
     batchKeys.add(key);
-    if (input.oldValue === input.newValue) return null;
+    if (input.operation === 'UPDATE' && input.oldValue === input.newValue) return null;
     if (
       existing.some(
         (change) =>
           change.status === 'DRAFT' &&
           change.resourceType === input.resourceType &&
-          change.resourceId === input.resourceId &&
-          change.field === input.field,
+          change.resourceId === (input.resourceId ?? null) &&
+          change.seriesId === (input.seriesId ?? null) &&
+          change.field === (input.field ?? null) &&
+          change.operation === input.operation,
       )
     ) {
       return null;
@@ -244,16 +247,16 @@ export function createPlanningChanges(
   const created = inputs.map((input): PlanningChange => ({
     id: randomUUID(),
     resourceType: input.resourceType,
-    resourceId: input.resourceId,
-    seriesId: null,
-    shotId: input.resourceType === 'SHOT_CONDITIONS' ? input.resourceId : null,
-    field: input.field,
-    operation: 'UPDATE',
+    resourceId: input.resourceId ?? randomUUID(),
+    seriesId: input.seriesId ?? null,
+    shotId: input.resourceType === 'SHOT_CONDITIONS' ? (input.resourceId ?? null) : null,
+    field: input.field ?? null,
+    operation: input.operation,
     oldValue: input.oldValue ?? null,
     newValue: input.newValue,
     status: 'DRAFT',
     requiresApproval: false,
-    requestClient: false,
+    requestedByClient: false,
     createdBy: 'a1b2c3d4-0001-4001-8001-aabbccddeeff',
     createdAt: now,
     decidedBy: null,
@@ -266,7 +269,7 @@ export function createPlanningChanges(
 
 export function applyPlanningChanges(
   fireTrialId: string,
-  itemsToApply: Array<{ id: string; requiresApproval: boolean; requestClient: boolean }>,
+  itemsToApply: Array<{ id: string; requiresApproval: boolean; requestedByClient: boolean }>,
 ): PlanningChange[] {
   const list = getOrInitChanges(fireTrialId);
   const now = new Date().toISOString();
@@ -276,9 +279,9 @@ export function applyPlanningChanges(
     const existing = list.find((c) => c.id === item.id);
     if (existing?.status === 'DRAFT') {
       existing.requiresApproval = item.requiresApproval;
-      existing.requestClient = item.requestClient;
-      // Per spec: false/false -> ACCEPTED; true/false or false/true -> PENDING
-      existing.status = !item.requiresApproval && !item.requestClient ? 'ACCEPTED' : 'PENDING';
+      existing.requestedByClient = item.requestedByClient;
+      // false/false -> ACCEPTED; either review flag -> PENDING
+      existing.status = !item.requiresApproval && !item.requestedByClient ? 'ACCEPTED' : 'PENDING';
       existing.decidedAt = now;
       existing.decidedBy = 'a1b2c3d4-0001-4001-8001-aabbccddeeff';
       applied.push(structuredClone(existing));

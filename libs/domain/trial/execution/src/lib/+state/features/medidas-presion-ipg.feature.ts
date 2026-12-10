@@ -2,14 +2,16 @@ import { computed, inject } from '@angular/core';
 import { patchState, signalStoreFeature, withComputed, withMethods, withState } from '@ngrx/signals';
 
 import { ShotIpgPressuresService } from '../../data-access';
-import type { ShotIpgPressuresRequest } from '../../execution/models/shot-ipg-pressures.models';
+import type { ShotIpgPressures, ShotIpgPressuresRequest } from '../../execution/models/shot-ipg-pressures.models';
 import type { MedidasPresionIpgState } from '../execution-state.models';
 
 interface MedidasPresionIpgSlice {
   medidasPresionIpg: MedidasPresionIpgState;
+  ipgPressureDrafts: Record<string, ShotIpgPressures[]>;
 }
 
 const initialState: MedidasPresionIpgSlice = {
+  ipgPressureDrafts: {},
   medidasPresionIpg: {
     serie: null,
     disparo: null,
@@ -39,27 +41,36 @@ export function withIpgPressureMeasurementsState() {
       isSavingShotIpgPressures: computed(() => shotIpgPressuresService.updateShotIpgPressuresResource.isLoading()),
     })),
     withMethods((store, shotIpgPressuresService = inject(ShotIpgPressuresService)) => ({
+      /** Conserva en memoria todas las parejas IPG del disparo. */
+      cacheIpgPressureDraft(key: string, entries: ShotIpgPressures[]): void {
+        patchState(store, (state) => ({
+          ipgPressureDrafts: {
+            ...state.ipgPressureDrafts,
+            [key]: structuredClone(entries),
+          },
+        }));
+      },
+
       async loadShotIpgPressures(fireTrialId: string, seriesId: string, shotId: string): Promise<void> {
         try {
           const response = await shotIpgPressuresService.fetchShotIpgPressures(fireTrialId, seriesId, shotId);
-          if (response?.ipgPressuresData?.length) {
-            const data = response.ipgPressuresData[0];
-            patchState(store, (state) => ({
-              medidasPresionIpg: {
-                ...state.medidasPresionIpg,
-                sensorIpg:
-                  data.ipgSensorId !== null && data.ipgSensorId !== undefined
-                    ? String(data.ipgSensorId)
-                    : state.medidasPresionIpg.sensorIpg,
-                micromodulo:
-                  data.micromoduleId !== null && data.micromoduleId !== undefined
-                    ? String(data.micromoduleId)
-                    : state.medidasPresionIpg.micromodulo,
-                pmax: data.maxPressure ?? state.medidasPresionIpg.pmax,
-                observaciones: data.observations ?? state.medidasPresionIpg.observaciones,
-              },
-            }));
-          }
+          const entries = response?.ipgPressuresData ?? [];
+          const data = entries[0];
+          patchState(store, (state) => ({
+            ipgPressureDrafts: {
+              ...state.ipgPressureDrafts,
+              [JSON.stringify([seriesId, shotId])]: structuredClone(entries),
+            },
+            medidasPresionIpg: {
+              ...state.medidasPresionIpg,
+              sensorIpg:
+                data?.ipgSensorId !== null && data?.ipgSensorId !== undefined ? String(data.ipgSensorId) : null,
+              micromodulo:
+                data?.micromoduleId !== null && data?.micromoduleId !== undefined ? String(data.micromoduleId) : null,
+              pmax: data?.maxPressure ?? null,
+              observaciones: data?.observations ?? null,
+            },
+          }));
         } catch (e) {
           console.error('Error loading ShotIpgPressures', e);
         }
@@ -70,7 +81,20 @@ export function withIpgPressureMeasurementsState() {
         shotId: string,
         requestBody: ShotIpgPressuresRequest,
       ): Promise<void> {
-        await shotIpgPressuresService.updateShotIpgPressures(fireTrialId, seriesId, shotId, requestBody);
+        const response = await shotIpgPressuresService.updateShotIpgPressures(
+          fireTrialId,
+          seriesId,
+          shotId,
+          requestBody,
+        );
+        patchState(store, (state) => ({
+          ipgPressureDrafts: {
+            ...state.ipgPressureDrafts,
+            [JSON.stringify([seriesId, shotId])]: structuredClone(
+              response?.ipgPressuresData ?? requestBody.ipgPressuresData,
+            ),
+          },
+        }));
       },
       updateMedidasPresionIpgSelector(updates: Partial<Pick<MedidasPresionIpgState, 'serie' | 'disparo'>>): void {
         patchState(store, (state) => ({

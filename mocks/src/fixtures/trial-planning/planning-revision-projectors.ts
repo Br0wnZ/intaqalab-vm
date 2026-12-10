@@ -1,4 +1,5 @@
 import type { PlanningChange } from '../execution/planning-changes-store';
+import { MEASURES_CATALOG } from '../measures';
 
 /**
  * Proyectores puros: aplican cambios `ACCEPTED` sobre una COPIA del dato baseline
@@ -74,9 +75,14 @@ function assignPath(target: object, path: string, value: unknown): void {
   current[segments.at(-1) ?? path] = value;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function applyChange(target: object, change: PlanningChange): void {
   const record = target as Record<string, unknown>;
   const field = change.field;
+  if (field === null) return;
   if (field === 'stanagCriteriaIds') {
     const parsed = coerceLike(record['stanagCriteria'], change.newValue, field);
     if (!Array.isArray(parsed)) return;
@@ -156,11 +162,13 @@ export function projectConditions<T extends ConditionsLike>(baseline: T, changes
     powderWeightUnit: 'powderWeight',
   };
   const unitChanges = changes.filter(
-    (change) => change.resourceType === 'PLANNING_INFO' && change.field in unitFieldMap,
+    (change) =>
+      change.resourceType === 'PLANNING_INFO' && typeof change.field === 'string' && change.field in unitFieldMap,
   );
   if (typeof result['units'] === 'object' && result['units'] !== null) {
     const units = result['units'] as Record<string, unknown>;
     for (const change of unitChanges) {
+      if (change.field === null) continue;
       const unitField = unitFieldMap[change.field];
       if (unitField) units[unitField] = change.newValue;
     }
@@ -179,12 +187,14 @@ export function projectMunitions<T extends MunitionsLike>(baseline: T, changes: 
   const result = structuredClone(baseline);
   const configurations = (result.series ?? []).flatMap((serie) => serie.configurations ?? []);
   for (const change of changes) {
+    const field = change.field;
+    if (field === null) continue;
     if (change.resourceType === 'MUNITION') {
       configurations
         .filter((c) => c.id === change.resourceId)
         .forEach((c) => {
           const configuration = c as Record<string, unknown>;
-          if (change.field === 'denominationId') {
+          if (field === 'denominationId') {
             const denomination = configuration['denomination'];
             if (typeof denomination === 'object' && denomination !== null) {
               (denomination as Record<string, unknown>)['id'] = change.newValue;
@@ -193,7 +203,7 @@ export function projectMunitions<T extends MunitionsLike>(baseline: T, changes: 
             }
             return;
           }
-          if (change.field.startsWith('reconditioning.')) {
+          if (field.startsWith('reconditioning.')) {
             applyChange(c, change);
             return;
           }
@@ -206,19 +216,19 @@ export function projectMunitions<T extends MunitionsLike>(baseline: T, changes: 
         .filter((component) => component.id === change.resourceId)
         .forEach((component) => {
           const componentRecord = component as Record<string, unknown>;
-          if (change.field === 'typeId') {
+          if (field === 'typeId') {
             const type = componentRecord['type'];
             if (typeof type === 'object' && type !== null) (type as Record<string, unknown>)['id'] = change.newValue;
             return;
           }
-          if (change.field === 'denominationId') {
+          if (field === 'denominationId') {
             const denomination = componentRecord['denomination'];
             if (typeof denomination === 'object' && denomination !== null) {
               (denomination as Record<string, unknown>)['id'] = change.newValue;
             }
             return;
           }
-          if (change.field === 'fuseWorkingModeId') {
+          if (field === 'fuseWorkingModeId') {
             const fuseWorkingMode = componentRecord['fuseWorkingMode'];
             if (typeof fuseWorkingMode === 'object' && fuseWorkingMode !== null) {
               (fuseWorkingMode as Record<string, unknown>)['id'] = change.newValue;
@@ -229,6 +239,93 @@ export function projectMunitions<T extends MunitionsLike>(baseline: T, changes: 
         });
     }
   }
+  return result;
+}
+
+interface PlannedMeasureRecord extends Record<string, unknown> {
+  id?: string;
+}
+
+interface PlannedMeasureSeriesRecord {
+  seriesId?: string;
+  measures?: Record<string, PlannedMeasureRecord[]>;
+}
+
+interface PlannedMeasuresRecord {
+  series?: PlannedMeasureSeriesRecord[];
+}
+
+const MEASURE_FAMILY_BY_TYPE: Readonly<Record<string, string>> = {
+  TOPOGRAPHY: 'topographyMeasures',
+  MUNITIONS: 'munitionsMeasures',
+  ARMAMENT: 'armamentMeasures',
+  BALLISTICS: 'ballisticsMeasures',
+};
+
+export function projectMeasures<T extends object>(baseline: T, changes: readonly PlanningChange[]): T {
+  const result = structuredClone(baseline) as T & PlannedMeasuresRecord;
+  const series = result.series ?? [];
+
+  for (const change of changes) {
+    if (change.resourceType !== 'SERIES_MEASURE' || !change.seriesId) continue;
+    const targetSeries = series.find((item) => item.seriesId === change.seriesId);
+    if (!targetSeries) continue;
+    const measures = targetSeries.measures;
+    if (!measures) continue;
+
+    if (change.operation === 'UPDATE') {
+      if (!change.field || !change.resourceId) continue;
+      const familyItems = Object.values(measures).find((items) => items.some((item) => item.id === change.resourceId));
+      const target = familyItems?.find((item) => item.id === change.resourceId);
+      if (target) target[change.field] = coerceLike(target[change.field], change.newValue, change.field);
+      continue;
+    }
+
+    if (change.operation === 'DELETE') {
+      if (!change.resourceId) continue;
+      for (const [family, items] of Object.entries(measures)) {
+        measures[family] = items.filter((item) => item.id !== change.resourceId);
+      }
+      continue;
+    }
+
+    if (!change.resourceId || !change.newValue) continue;
+    let payload: unknown;
+    try {
+      payload = JSON.parse(change.newValue);
+    } catch {
+      continue;
+    }
+    if (!isRecord(payload) || typeof payload['measureId'] !== 'string' || typeof payload['type'] !== 'string') {
+      continue;
+    }
+    const family = MEASURE_FAMILY_BY_TYPE[payload['type']];
+    const catalogMeasure = MEASURES_CATALOG.find((item) => item.id === payload['measureId']);
+    if (!family || !catalogMeasure) continue;
+
+    const newMeasure: PlannedMeasureRecord = {
+      id: change.resourceId,
+      name: catalogMeasure.magnitude.es,
+      unit: catalogMeasure.unit,
+      measurementArea: catalogMeasure.measurementArea,
+      magnitudeCode: catalogMeasure.magnitudeCode,
+      ...(typeof payload['measureUnit'] === 'string' ? { measureUnit: payload['measureUnit'] } : {}),
+      ...(typeof payload['minLimit'] === 'number' || payload['minLimit'] === null
+        ? { minLimit: payload['minLimit'] }
+        : {}),
+      ...(typeof payload['maxLimit'] === 'number' || payload['maxLimit'] === null
+        ? { maxLimit: payload['maxLimit'] }
+        : {}),
+      ...(typeof payload['deviation'] === 'number' || payload['deviation'] === null
+        ? { deviation: payload['deviation'] }
+        : {}),
+    };
+    const familyItems = measures[family] ?? [];
+    if (!familyItems.some((item) => item.id === change.resourceId)) {
+      measures[family] = [...familyItems, newMeasure];
+    }
+  }
+
   return result;
 }
 
@@ -252,8 +349,9 @@ export function projectArmament<T extends ArmamentLike>(baseline: T, changes: re
     if (!shot.armament) continue;
     const armament = shot.armament;
     armamentChanges
-      .filter((change) => change.resourceId === armament.id)
+      .filter((change) => change.resourceId === armament.id && change.field !== null)
       .forEach((change) => {
+        if (change.field === null) return;
         const field =
           change.field === 'itemType'
             ? 'itemType' in armament

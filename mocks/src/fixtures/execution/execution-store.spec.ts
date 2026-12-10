@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import type { TrialOverpressureInfoRequest } from '../../models/trial-overpressure-info.models';
-import { getTrialOverpressureInfo, isTrialOverpressureInfoRequest, setTrialOverpressureInfo } from './execution-store';
+import {
+  getShotMunition,
+  getShotVelocities,
+  getTrialOverpressureInfo,
+  isTrialOverpressureInfoRequest,
+  setShotMunition,
+  setShotVelocity,
+  setTrialOverpressureInfo,
+} from './execution-store';
 
 describe('Trial overpressure info mock', () => {
   const centerId = 'center-001';
@@ -50,5 +58,52 @@ describe('Trial overpressure info mock', () => {
     expect(isTrialOverpressureInfoRequest({ ...body, pressureUnit: ['MPA'] })).toBe(false);
     expect(isTrialOverpressureInfoRequest({ ...body, minimumPressure: 500 })).toBe(false);
     expect(isTrialOverpressureInfoRequest({ ...body, maximumPressure: 0 })).toBe(true);
+  });
+});
+
+describe('Shot velocities mock', () => {
+  it('returns and replaces all equipment configurations for one shot', () => {
+    const trialId = 'velocity-multi-equipment-trial';
+    const seriesId = '3fa85f64-5717-4562-b3fc-2c963f66afa2';
+    const shotId = '3fa85f64-5717-4562-b3fc-2c963f66bfa3';
+    const initial = getShotVelocities(trialId, seriesId, shotId);
+
+    expect(initial.velocities).toHaveLength(2);
+
+    const payload = [
+      { radarDopplerId: 1, antennaId: 4, initialVelocity: 850, observations: 'Radar A' },
+      { radarDopplerId: 2, antennaId: 5, initialVelocity: 860, observations: 'Radar B' },
+    ];
+    const saved = setShotVelocity(trialId, seriesId, shotId, payload);
+
+    expect(saved.velocities).toHaveLength(2);
+    expect(getShotVelocities(trialId, seriesId, shotId)).toEqual(saved);
+
+    const savedFirstConfiguration = saved.velocities[0];
+    if (!savedFirstConfiguration) throw new Error('Expected first velocity configuration');
+    savedFirstConfiguration.initialVelocity = 0;
+    expect(getShotVelocities(trialId, seriesId, shotId).velocities[0]?.initialVelocity).toBe(850);
+  });
+});
+
+describe('Shot munition mock', () => {
+  it('stores the full component array for one shot', () => {
+    const trialId = 'munition-multi-component-trial';
+    const seriesId = '3fa85f64-5717-4562-b3fc-2c963f66afa2';
+    const shotId = '3fa85f64-5717-4562-b3fc-2c963f66bfa3';
+    const payload = {
+      components: [
+        { componentId: 'munition-component-1', identificationData: { batch: 'BATCH-1' }, weightData: [] },
+        { componentId: 'munition-component-2', identificationData: { batch: 'BATCH-2' }, weightData: [] },
+      ],
+    };
+
+    const saved = setShotMunition(trialId, seriesId, shotId, payload);
+
+    expect(saved.munitionData.map((component) => component.componentId)).toEqual([
+      'munition-component-1',
+      'munition-component-2',
+    ]);
+    expect(getShotMunition(trialId, seriesId, shotId)).toEqual(saved);
   });
 });

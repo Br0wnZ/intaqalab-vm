@@ -147,6 +147,27 @@ describe('SeriesAndShots', () => {
     expect(component.shotsSets()?.[0]?.shots[0]?.observation).toBe(firstShot.observation);
   });
 
+  it('should allow changing a non-fired shot when another shot in the same series has fired', async () => {
+    const series = createSeriesData(1, 2);
+    const firstSerie = series[0];
+    const firedShot = firstSerie?.shots[0];
+    const pendingShot = firstSerie?.shots[1];
+    if (!firstSerie || !firedShot || !pendingShot) throw new Error('Expected two shots in the series');
+
+    const { view } = await runSetup(series);
+    const component = view.fixture.componentInstance;
+    view.fixture.componentRef.setInput('detectPlanningChanges', true);
+    view.fixture.componentRef.setInput('executedShotIds', [firedShot.id]);
+    view.fixture.detectChanges();
+    await waitFor(() => expect(component.shotsSets()?.length).toBe(1));
+
+    component.onShotObservationChange(firstSerie.id, firedShot.id, 'Fired edit');
+    component.onShotObservationChange(firstSerie.id, pendingShot.id, 'Unfired edit');
+
+    expect(component.shotsSets()?.[0]?.shots[0]?.observation).toBe(firedShot.observation);
+    expect(component.shotsSets()?.[0]?.shots[1]?.observation).toBe('Unfired edit');
+  });
+
   describe('Data interactions', () => {
     it('should load series on initialization', async () => {
       await runSetup();

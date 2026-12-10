@@ -15,12 +15,7 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   const keysB = Object.keys(b);
   if (keysA.length !== keysB.length) return false;
 
-  return keysA.every((key) =>
-    deepEqual(
-      (a as Record<string, unknown>)[key],
-      (b as Record<string, unknown>)[key],
-    ),
-  );
+  return keysA.every((key) => deepEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
 
 /**
@@ -50,4 +45,15 @@ export function createDirtyTracker<T extends object>(editableFields: () => T) {
   };
 
   return { isDirty, syncSnapshot };
+}
+
+/** Marca intención explícita de guardado para datos cargados que deben persistirse una vez. */
+export function createDirtyFlag(initiallyDirty = false) {
+  const dirty = signal(initiallyDirty);
+
+  return {
+    isDirty: dirty.asReadonly(),
+    markDirty: (): void => dirty.set(true),
+    markClean: (): void => dirty.set(false),
+  };
 }

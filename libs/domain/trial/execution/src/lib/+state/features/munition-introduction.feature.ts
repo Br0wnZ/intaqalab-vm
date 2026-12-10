@@ -1,4 +1,5 @@
 import { inject } from '@angular/core';
+import { deepEqual } from '@intaqalab/utils';
 import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
 
 import { EquipmentSelectionService, ShotMunitionService } from '../../data-access';
@@ -35,6 +36,19 @@ function mapCatalogCategoryToStoreCategory(catalogCategory: string, label: strin
 
 interface MunitionIntroductionSlice {
   munitionIntroduction: MunitionIntroductionState;
+  munitionIntroductionDraftsByShot: Record<string, Record<string, MunitionComponentDraft>>;
+  munitionIntroductionDirtyComponentsByShot: Record<string, Record<string, true>>;
+}
+
+interface MunitionComponentDraft {
+  draft: MunitionDraftValues;
+  baseline: MunitionDraftValues | null;
+}
+
+interface MunitionDraftValues {
+  identificacion: MunitionIntroIdentificationState;
+  weightDataByBalance: Record<string, MunitionIntroWeightState>;
+  acondicionamiento: MunitionIntroAcondicionamientoState;
 }
 
 const initialWeightState: MunitionIntroWeightState = {
@@ -49,6 +63,8 @@ const initialWeightState: MunitionIntroWeightState = {
 };
 
 const initialState: MunitionIntroductionSlice = {
+  munitionIntroductionDraftsByShot: {},
+  munitionIntroductionDirtyComponentsByShot: {},
   munitionIntroduction: {
     serie: null,
     disparo: null,
@@ -110,6 +126,36 @@ const initialState: MunitionIntroductionSlice = {
     balanzaOptions: [],
     camaraOptions: [],
   },
+};
+
+const munitionShotKey = (serie: string | null, disparo: string | null): string => JSON.stringify([serie, disparo]);
+
+const captureActiveComponentDraft = (
+  draftsByShot: Record<string, Record<string, MunitionComponentDraft>>,
+  state: MunitionIntroductionState,
+): Record<string, Record<string, MunitionComponentDraft>> => {
+  const { serie, disparo, selectedComponentId, identificacion, weightDataByBalance, acondicionamiento } = state;
+  if (!serie || !disparo || !selectedComponentId) return draftsByShot;
+  const shotKey = munitionShotKey(serie, disparo);
+  return {
+    ...draftsByShot,
+    [shotKey]: {
+      ...draftsByShot[shotKey],
+      [selectedComponentId]: {
+        draft: structuredClone({ identificacion, weightDataByBalance, acondicionamiento }),
+        baseline: draftsByShot[shotKey]?.[selectedComponentId]?.baseline ?? null,
+      },
+    },
+  };
+};
+
+const mapRemoteComponentDraft = (response: ShotMunitionResponse | null, componentId: string): MunitionDraftValues => {
+  const mapped = mapRemoteToMunitionState(response, componentId);
+  return {
+    identificacion: { ...initialState.munitionIntroduction.identificacion, ...mapped.identificacion },
+    weightDataByBalance: mapped.weightDataByBalance,
+    acondicionamiento: { ...initialState.munitionIntroduction.acondicionamiento, ...mapped.acondicionamiento },
+  };
 };
 
 export function withMunitionIntroduction() {
@@ -250,18 +296,29 @@ export function withMunitionIntroduction() {
           updates: Partial<Pick<MunitionIntroductionState, 'serie' | 'disparo'>>,
         ): void {
           patchState(store, (state) => ({
+            munitionIntroductionDraftsByShot: captureActiveComponentDraft(
+              state.munitionIntroductionDraftsByShot,
+              state.munitionIntroduction,
+            ),
             munitionIntroduction: { ...state.munitionIntroduction, ...updates },
           }));
         },
 
         /** Updates Identificación tab */
         updateMunitionIntroductionIdentification(updates: Partial<MunitionIntroIdentificationState>): void {
-          patchState(store, (state) => ({
-            munitionIntroduction: {
+          patchState(store, (state) => {
+            const munitionIntroduction = {
               ...state.munitionIntroduction,
               identificacion: { ...state.munitionIntroduction.identificacion, ...updates },
-            },
-          }));
+            };
+            return {
+              munitionIntroduction,
+              munitionIntroductionDraftsByShot: captureActiveComponentDraft(
+                state.munitionIntroductionDraftsByShot,
+                munitionIntroduction,
+              ),
+            };
+          });
         },
 
         /**
@@ -275,12 +332,17 @@ export function withMunitionIntroduction() {
             const weightDataByBalance = balanceKey
               ? { ...state.munitionIntroduction.weightDataByBalance, [balanceKey]: merged }
               : state.munitionIntroduction.weightDataByBalance;
+            const munitionIntroduction = {
+              ...state.munitionIntroduction,
+              weight: merged,
+              weightDataByBalance,
+            };
             return {
-              munitionIntroduction: {
-                ...state.munitionIntroduction,
-                weight: merged,
-                weightDataByBalance,
-              },
+              munitionIntroduction,
+              munitionIntroductionDraftsByShot: captureActiveComponentDraft(
+                state.munitionIntroductionDraftsByShot,
+                munitionIntroduction,
+              ),
             };
           });
         },
@@ -299,12 +361,17 @@ export function withMunitionIntroduction() {
             };
             // Also update the active weight state if this is the currently selected balance
             const isActive = state.munitionIntroduction.weight.balance === balanceKey;
+            const munitionIntroduction = {
+              ...state.munitionIntroduction,
+              weight: isActive ? updated : state.munitionIntroduction.weight,
+              weightDataByBalance,
+            };
             return {
-              munitionIntroduction: {
-                ...state.munitionIntroduction,
-                weight: isActive ? updated : state.munitionIntroduction.weight,
-                weightDataByBalance,
-              },
+              munitionIntroduction,
+              munitionIntroductionDraftsByShot: captureActiveComponentDraft(
+                state.munitionIntroductionDraftsByShot,
+                munitionIntroduction,
+              ),
             };
           });
         },
@@ -339,24 +406,36 @@ export function withMunitionIntroduction() {
             const firstKey = keys[0];
             const activeWeight: MunitionIntroWeightState =
               firstKey !== undefined && firstKey !== null ? weightDataByBalance[firstKey] : { ...initialWeightState };
+            const munitionIntroduction = {
+              ...state.munitionIntroduction,
+              weight: activeWeight,
+              weightDataByBalance,
+            };
             return {
-              munitionIntroduction: {
-                ...state.munitionIntroduction,
-                weight: activeWeight,
-                weightDataByBalance,
-              },
+              munitionIntroduction,
+              munitionIntroductionDraftsByShot: captureActiveComponentDraft(
+                state.munitionIntroductionDraftsByShot,
+                munitionIntroduction,
+              ),
             };
           });
         },
 
         /** Updates Acondicionamiento tab */
         updateMunitionIntroductionAcondicionamiento(updates: Partial<MunitionIntroAcondicionamientoState>): void {
-          patchState(store, (state) => ({
-            munitionIntroduction: {
+          patchState(store, (state) => {
+            const munitionIntroduction = {
               ...state.munitionIntroduction,
               acondicionamiento: { ...state.munitionIntroduction.acondicionamiento, ...updates },
-            },
-          }));
+            };
+            return {
+              munitionIntroduction,
+              munitionIntroductionDraftsByShot: captureActiveComponentDraft(
+                state.munitionIntroductionDraftsByShot,
+                munitionIntroduction,
+              ),
+            };
+          });
         },
 
         /**
@@ -366,35 +445,60 @@ export function withMunitionIntroduction() {
         loadMunitionIntroductionRemoteResponse(
           response: ShotMunitionResponse,
           preferredComponentId?: string | null,
+          preserveDrafts = false,
         ): void {
           patchState(store, (state) => {
             const components = response.munitionData ?? [];
+            const shotKey = munitionShotKey(state.munitionIntroduction.serie, state.munitionIntroduction.disparo);
             const targetComponentId =
               (preferredComponentId && components.some((c) => c.componentId === preferredComponentId)
                 ? preferredComponentId
                 : null) ??
               components[0]?.componentId ??
+              preferredComponentId ??
               null;
-
-            const mapped = mapRemoteToMunitionState(response, targetComponentId);
+            let draftsForShot = preserveDrafts ? (state.munitionIntroductionDraftsByShot[shotKey] ?? {}) : {};
+            for (const component of components) {
+              const existing = draftsForShot[component.componentId];
+              const remoteDraft = mapRemoteComponentDraft(response, component.componentId);
+              const hasUnsavedChanges =
+                existing?.baseline === null ||
+                (existing !== undefined && !deepEqual(existing.draft, existing.baseline));
+              const draft = preserveDrafts && existing && hasUnsavedChanges ? existing.draft : remoteDraft;
+              draftsForShot = {
+                ...draftsForShot,
+                [component.componentId]: {
+                  draft: structuredClone(draft),
+                  baseline: structuredClone(remoteDraft),
+                },
+              };
+            }
+            const targetDraft = targetComponentId
+              ? (draftsForShot[targetComponentId]?.draft ?? mapRemoteComponentDraft(response, targetComponentId))
+              : null;
             return {
+              munitionIntroductionDirtyComponentsByShot: preserveDrafts
+                ? state.munitionIntroductionDirtyComponentsByShot
+                : Object.fromEntries(
+                    Object.entries(state.munitionIntroductionDirtyComponentsByShot).filter(([key]) => key !== shotKey),
+                  ),
+              munitionIntroductionDraftsByShot: {
+                ...state.munitionIntroductionDraftsByShot,
+                [shotKey]: draftsForShot,
+              },
               munitionIntroduction: {
                 ...state.munitionIntroduction,
                 selectedComponentId: targetComponentId,
                 remoteMunitionResponse: response,
-                identificacion: {
-                  ...state.munitionIntroduction.identificacion,
-                  ...mapped.identificacion,
-                },
+                identificacion: targetDraft?.identificacion ?? state.munitionIntroduction.identificacion,
                 weight: {
                   ...initialWeightState,
-                  ...mapped.weight,
+                  ...(Object.values(targetDraft?.weightDataByBalance ?? {})[0] ?? {
+                    componente: targetComponentId,
+                  }),
                 },
-                weightDataByBalance: mapped.weightDataByBalance,
-                acondicionamiento: {
-                  ...state.munitionIntroduction.acondicionamiento,
-                  ...mapped.acondicionamiento,
-                },
+                weightDataByBalance: targetDraft?.weightDataByBalance ?? {},
+                acondicionamiento: targetDraft?.acondicionamiento ?? state.munitionIntroduction.acondicionamiento,
               },
             };
           });
@@ -408,24 +512,111 @@ export function withMunitionIntroduction() {
         selectMunitionComponent(componentId: string): void {
           patchState(store, (state) => {
             const remote = state.munitionIntroduction.remoteMunitionResponse;
-            const mapped = mapRemoteToMunitionState(remote, componentId);
+            const draftsByShot =
+              state.munitionIntroduction.selectedComponentId === componentId
+                ? state.munitionIntroductionDraftsByShot
+                : captureActiveComponentDraft(state.munitionIntroductionDraftsByShot, state.munitionIntroduction);
+            const shotKey = munitionShotKey(state.munitionIntroduction.serie, state.munitionIntroduction.disparo);
+            const draftsForShot = draftsByShot[shotKey] ?? {};
+            const existing = draftsForShot[componentId];
+            const remoteDraft = mapRemoteComponentDraft(remote, componentId);
+            const draftEntry = existing ?? {
+              draft: remoteDraft,
+              baseline: structuredClone(remoteDraft),
+            };
+            const updatedDraftsForShot = existing ? draftsForShot : { ...draftsForShot, [componentId]: draftEntry };
+            const draft = draftEntry.draft;
+            const weightKeys = Object.keys(draft.weightDataByBalance);
+            const firstWeightKey = weightKeys[0];
 
             return {
+              munitionIntroductionDraftsByShot: {
+                ...draftsByShot,
+                [shotKey]: updatedDraftsForShot,
+              },
               munitionIntroduction: {
                 ...state.munitionIntroduction,
                 selectedComponentId: componentId,
-                identificacion: {
-                  ...initialState.munitionIntroduction.identificacion,
-                  ...mapped.identificacion,
-                },
+                identificacion: draft.identificacion,
                 weight: {
                   ...initialWeightState,
-                  ...mapped.weight,
+                  ...(firstWeightKey ? draft.weightDataByBalance[firstWeightKey] : { componente: componentId }),
                 },
-                weightDataByBalance: mapped.weightDataByBalance,
-                acondicionamiento: {
-                  ...initialState.munitionIntroduction.acondicionamiento,
-                  ...mapped.acondicionamiento,
+                weightDataByBalance: draft.weightDataByBalance,
+                acondicionamiento: draft.acondicionamiento,
+              },
+            };
+          });
+        },
+        markMunitionIntroductionComponentDirty(serie: string, disparo: string, componentId: string): void {
+          const shotKey = munitionShotKey(serie, disparo);
+          patchState(store, (state) => ({
+            munitionIntroductionDirtyComponentsByShot: {
+              ...state.munitionIntroductionDirtyComponentsByShot,
+              [shotKey]: {
+                ...state.munitionIntroductionDirtyComponentsByShot[shotKey],
+                [componentId]: true as const,
+              },
+            },
+          }));
+        },
+        clearMunitionIntroductionDirtyComponents(serie: string, disparo: string, componentId?: string): void {
+          const shotKey = munitionShotKey(serie, disparo);
+          patchState(store, (state) => {
+            const current = state.munitionIntroductionDirtyComponentsByShot[shotKey] ?? {};
+            const dirtyComponents = componentId
+              ? Object.entries(current).reduce<Record<string, true>>((remaining, [id, dirty]) => {
+                  if (id !== componentId && dirty === true) remaining[id] = true;
+                  return remaining;
+                }, {})
+              : {};
+            if (Object.keys(dirtyComponents).length === 0) {
+              return {
+                munitionIntroductionDirtyComponentsByShot: Object.fromEntries(
+                  Object.entries(state.munitionIntroductionDirtyComponentsByShot).filter(([key]) => key !== shotKey),
+                ),
+              };
+            }
+            return {
+              munitionIntroductionDirtyComponentsByShot: {
+                ...state.munitionIntroductionDirtyComponentsByShot,
+                [shotKey]: dirtyComponents,
+              },
+            };
+          });
+        },
+        acceptCurrentMunitionComponentDraftAsBaseline(): void {
+          patchState(store, (state) => {
+            const { serie, disparo, selectedComponentId } = state.munitionIntroduction;
+            if (!serie || !disparo || !selectedComponentId) return {};
+            const shotKey = munitionShotKey(serie, disparo);
+            const entry = state.munitionIntroductionDraftsByShot[shotKey]?.[selectedComponentId];
+            if (!entry) return {};
+            const dirtyForShot = state.munitionIntroductionDirtyComponentsByShot[shotKey] ?? {};
+            const remainingDirty = Object.entries(dirtyForShot).reduce<Record<string, true>>(
+              (remaining, [id, dirty]) => {
+                if (id !== selectedComponentId && dirty === true) remaining[id] = true;
+                return remaining;
+              },
+              {},
+            );
+            return {
+              munitionIntroductionDirtyComponentsByShot:
+                Object.keys(remainingDirty).length > 0
+                  ? { ...state.munitionIntroductionDirtyComponentsByShot, [shotKey]: remainingDirty }
+                  : Object.fromEntries(
+                      Object.entries(state.munitionIntroductionDirtyComponentsByShot).filter(
+                        ([key]) => key !== shotKey,
+                      ),
+                    ),
+              munitionIntroductionDraftsByShot: {
+                ...state.munitionIntroductionDraftsByShot,
+                [shotKey]: {
+                  ...state.munitionIntroductionDraftsByShot[shotKey],
+                  [selectedComponentId]: {
+                    draft: structuredClone(entry.draft),
+                    baseline: structuredClone(entry.draft),
+                  },
                 },
               },
             };

@@ -69,11 +69,11 @@ export interface ReviewModificationRequest {
 // --- Planning Changes (GET /planning/changes) ---
 
 export type PlanningChangeResourceType =
-  'PLANNING_INFO' | 'SHOT_CONDITIONS' | 'MUNITION' | 'MUNITION_COMPONENT' | 'ARMAMENT';
+  'PLANNING_INFO' | 'SHOT_CONDITIONS' | 'MUNITION' | 'MUNITION_COMPONENT' | 'ARMAMENT' | 'SERIES_MEASURE';
 
 export type PlanningChangeStatus = 'DRAFT' | 'ACCEPTED' | 'PENDING' | 'REJECTED';
 
-export type PlanningChangeOperation = 'UPDATE';
+export type PlanningChangeOperation = 'UPDATE' | 'ADD' | 'DELETE';
 
 export interface PlanningChange {
   id: string;
@@ -81,7 +81,7 @@ export interface PlanningChange {
   resourceId: string;
   seriesId: string | null;
   shotId: string | null;
-  field: string;
+  field: string | null;
   parameter?: string;
   operation: PlanningChangeOperation;
   oldValue: string | null;
@@ -89,7 +89,7 @@ export interface PlanningChange {
   affectedShots?: string[] | null;
   status: PlanningChangeStatus;
   requiresApproval: boolean;
-  requestClient: boolean;
+  requestedByClient: boolean;
   createdBy: string;
   createdAt: string;
   decidedBy: string | null;
@@ -101,7 +101,7 @@ export type PlanningChangesResponse = PlanningChange[];
 export interface ApplyChangeItem {
   id: string;
   requiresApproval: boolean;
-  requestClient: boolean;
+  requestedByClient: boolean;
 }
 
 export interface ApplyChangesRequest {

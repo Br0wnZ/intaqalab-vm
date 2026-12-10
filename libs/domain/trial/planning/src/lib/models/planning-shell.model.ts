@@ -11,6 +11,8 @@ export const PLANNING_REVISION_BY_SHELL_MODE: Readonly<Record<PlanningShellMode,
 export type PlanningSection =
   'general-data' | 'series-and-shots' | 'shooting-conditions' | 'munitions' | 'armament' | 'measures';
 
+export type PlanningSectionSaveAvailability = Readonly<Partial<Record<PlanningSection, boolean>>>;
+
 export interface PlanningValueReference {
   id: string | number;
   name: string | Readonly<Record<string, string>>;

@@ -1,8 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { disabled, form } from '@angular/forms/signals';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { By } from '@angular/platform-browser';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { provideTranslateService } from '@ngx-translate/core';
@@ -119,7 +121,8 @@ async function setup(
       provideHttpClientTesting(),
       provideTestingEnvironment(),
       { provide: DenominationsStore, useValue: denominationsStore },
-      { provide: MunitionComponentStore, useValue: munitionComponentStore }, provideTranslateService(),
+      { provide: MunitionComponentStore, useValue: munitionComponentStore },
+      provideTranslateService(),
     ],
   });
 
@@ -154,11 +157,9 @@ describe('MunitionIdentificationComponent', () => {
   });
 
   describe('Initialization', () => {
-    it('should render the denomination input', async () => {
+    it('should render the denomination select', async () => {
       await setup();
-      expect(
-        screen.getByPlaceholderText('WHAREHOUSE_MANAGMENT.MUNITION_CREATE.DENOMINATION_PLACEHOLDER'),
-      ).toBeInTheDocument();
+      expect(screen.getByText('WHAREHOUSE_MANAGMENT.MUNITION_CREATE.DENOMINATION_LABEL')).toBeInTheDocument();
     });
 
     it('should render the batch input', async () => {
@@ -199,17 +200,31 @@ describe('MunitionIdentificationComponent', () => {
     });
   });
 
-  describe('munitionTypeChangeHandler()', () => {
-    it('should reset the denomination field to empty string', async () => {
-      const { component, componentForm, fixture } = await setup();
-      componentForm.munitionTypeId().controlValue.set('GRANADA_MORTERO');
-      componentForm.denominationId().controlValue.set(makeDenomination() as any);
+  describe('denomination select', () => {
+    it('should search denominations and store the selected id', async () => {
+      const denominations = [
+        makeDenomination({ id: 'd1', name: 'Vaso 1', munitionType: { id: 'Vaso', name: 'Vaso' } }),
+        makeDenomination({ id: 'd2', name: 'Proyectil 1', munitionType: { id: 'Vaso', name: 'Vaso' } }),
+      ];
+      const { componentForm, fixture, user } = await setup({ denominationsItems: denominations });
+      componentForm.munitionTypeId().controlValue.set('Vaso');
       fixture.detectChanges();
 
-      expect(component.displayFn(null)).toBe('');
-      expect(component.displayFn('Test')).toBe('Test');
-      const denom = makeDenomination({ name: 'Denom X' });
-      expect(component.displayFn(denom)).toBe('Denom X');
+      const loader = TestbedHarnessEnvironment.loader(fixture);
+      const selects = await loader.getAllHarnesses(MatSelectHarness);
+      const denominationSelect = selects[1];
+      if (!denominationSelect) throw new Error('Missing denomination select');
+
+      await denominationSelect.open();
+      await user.type(screen.getByPlaceholderText('COMMONS.SEARCH'), 'Vas');
+      fixture.detectChanges();
+
+      expect(screen.getByText('Vaso 1')).toBeInTheDocument();
+      expect(screen.queryByText('Proyectil 1')).not.toBeInTheDocument();
+
+      await user.click(screen.getByText('Vaso 1'));
+
+      expect(componentForm.denominationId().value()).toBe('d1');
     });
   });
 
@@ -229,25 +244,23 @@ describe('MunitionIdentificationComponent', () => {
     });
   });
 
-  describe('Effect: repositoryDenominations population', () => {
-    it('should return filtered denominations via filteredOptions() when items match munitionType', async () => {
+  describe('denominationOptions()', () => {
+    it('should return denominations matching munitionType', async () => {
       const denominations = [
         makeDenomination({ id: 'd1', name: 'Vaso 1', munitionType: { id: 'Vaso', name: 'Vaso' } }),
         makeDenomination({ id: 'd2', name: 'Vaso 2', munitionType: { id: 'Vaso', name: 'Vaso' } }),
       ];
       const { component, componentForm, fixture } = await setup({ denominationsItems: denominations });
       componentForm.munitionTypeId().controlValue.set('Vaso');
-      componentForm.denominationId().controlValue.set('Vas'); // 3+ chars
       fixture.detectChanges();
-      expect(component.filteredOptions()).toHaveLength(2);
+      expect(component.denominationOptions()).toEqual(denominations);
     });
 
-    it('should return empty filteredOptions() when denominationsStore has no items', async () => {
+    it('should return empty options when denominations store has no items', async () => {
       const { component, componentForm, fixture } = await setup({ denominationsItems: [] });
       componentForm.munitionTypeId().controlValue.set('Vaso');
-      componentForm.denominationId().controlValue.set('Vas');
       fixture.detectChanges();
-      expect(component.filteredOptions()).toEqual([]);
+      expect(component.denominationOptions()).toEqual([]);
     });
   });
 });

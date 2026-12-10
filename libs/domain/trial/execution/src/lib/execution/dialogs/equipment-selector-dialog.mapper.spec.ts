@@ -9,6 +9,7 @@ import {
   collectPlannedMeasureIds,
   dialogStatesToApiFormat,
   hasIncompleteEquipmentRows,
+  hasTooManyWeightBalances,
   hydrateFromInitialEquipments,
   resolveNeededEquipmentTags,
   resolvePlannedEquipmentTags,
@@ -235,6 +236,125 @@ describe('equipment row validation', () => {
     expect(hasIncompleteEquipmentRows(states, [tag])).toBe(true);
     states[tag.id].rows[0].fieldValues['canal'] = '32';
     expect(hasIncompleteEquipmentRows(states, [tag])).toBe(false);
+  });
+});
+
+describe('weight balance limit', () => {
+  it('allows at most four distinct balances for each series and shot', () => {
+    const makeRows = (balances: string[], shotId = 'd1') => ({
+      [EquipmentMagnitudeTagEnum.PESOS]: {
+        rows: balances.map((balanceId, index) => ({
+          rowId: `row-${index}`,
+          fieldValues: { balanza: balanceId },
+          series: ['s1'],
+          disparos: [shotId],
+        })),
+        nextId: balances.length,
+        pageIndex: 0,
+      },
+    });
+    const seriesDisparoMap = { s1: ['d1', 'd2'] };
+
+    expect(hasTooManyWeightBalances(makeRows(['bal-1', 'bal-2', 'bal-3', 'bal-4']), seriesDisparoMap)).toBe(false);
+    expect(hasTooManyWeightBalances(makeRows(['bal-1', 'bal-2', 'bal-3', 'bal-4', 'bal-5']), seriesDisparoMap)).toBe(
+      true,
+    );
+    const firstShotRows = makeRows(['bal-1', 'bal-2', 'bal-3', 'bal-4'])[EquipmentMagnitudeTagEnum.PESOS]?.rows ?? [];
+    const secondShotRows =
+      makeRows(['bal-5', 'bal-6', 'bal-7', 'bal-8'], 'd2')[EquipmentMagnitudeTagEnum.PESOS]?.rows ?? [];
+    expect(
+      hasTooManyWeightBalances(
+        {
+          [EquipmentMagnitudeTagEnum.PESOS]: {
+            rows: [...firstShotRows, ...secondShotRows],
+            nextId: 8,
+            pageIndex: 0,
+          },
+        },
+        seriesDisparoMap,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('Pesos munition denomination mapping', () => {
+  it('hydrates and saves munition denomination ID through Balance munitionDenominationId', () => {
+    const groups = [
+      {
+        measurementGroup: EquipmentMagnitudeTagEnum.PESOS,
+        selections: [
+          {
+            equipmentItemId: 4547,
+            categoryId: EquipmentTypeEnum.BALANCE,
+            munitionDenominationId: 'component-denomination-01',
+            seriesIds: ['s1'],
+            shotIds: ['d1'],
+          },
+        ],
+      },
+    ];
+
+    const state = hydrateFromInitialEquipments(apiToDialogFormat(groups));
+    const rows = state[EquipmentMagnitudeTagEnum.PESOS]?.rows ?? [];
+    const row = rows[0];
+    if (!row) throw new Error('Hydrated weight row missing');
+
+    expect(row.fieldValues).toEqual({ balanza: '4547', municion: 'component-denomination-01' });
+    expect(dialogStatesToApiFormat(state)).toEqual([
+      {
+        id: EquipmentMagnitudeTagEnum.PESOS,
+        selections: [
+          {
+            itemId: '4547',
+            categoryId: EquipmentTypeEnum.BALANCE,
+            munitionDenominationId: 'component-denomination-01',
+            channel: null,
+            series: ['s1'],
+            disparos: ['d1'],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('converts legacy MUNITION selections to Balance munitionDenominationId on save', () => {
+    const groups = [
+      {
+        measurementGroup: EquipmentMagnitudeTagEnum.PESOS,
+        selections: [
+          {
+            equipmentItemId: 4547,
+            categoryId: EquipmentTypeEnum.BALANCE,
+            seriesIds: ['s1'],
+            shotIds: ['d1'],
+          },
+          {
+            equipmentItemId: 4,
+            categoryId: EquipmentTypeEnum.MUNITION,
+            seriesIds: ['s1'],
+            shotIds: ['d1'],
+          },
+        ],
+      },
+    ];
+
+    const state = hydrateFromInitialEquipments(apiToDialogFormat(groups));
+
+    expect(dialogStatesToApiFormat(state)).toEqual([
+      {
+        id: EquipmentMagnitudeTagEnum.PESOS,
+        selections: [
+          {
+            itemId: '4547',
+            categoryId: EquipmentTypeEnum.BALANCE,
+            munitionDenominationId: '4',
+            channel: null,
+            series: ['s1'],
+            disparos: ['d1'],
+          },
+        ],
+      },
+    ]);
   });
 });
 

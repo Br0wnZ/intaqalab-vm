@@ -191,4 +191,41 @@ describe('TopographyIntroductionWidget', () => {
       expect(fetchSpy).toHaveBeenCalledWith('trial-123', 's-1', 'd-1');
     });
   });
+
+  it('keeps unsaved values per chronometer and sends only selected configuration', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const service = TestBed.inject(ShotTopographyService);
+    vi.spyOn(service, 'fetchShotTopography').mockResolvedValue({
+      topographyData: { chronometerId: '101', flightTime: 12.5 },
+    });
+    const updateSpy = vi.spyOn(service, 'updateShotTopography').mockResolvedValue({
+      topographyData: { chronometerId: '102', flightTime: 20 },
+    });
+
+    store.setFireTrialId('trial-123');
+    store.setOptimisticActiveShot('series-1', 'shot-1');
+    fixture.componentInstance['formModel'].set({ serie: 'series-1', disparo: 'shot-1', equipo: null });
+    fixture.componentInstance.onDisparoSelected('shot-1');
+    await vi.waitFor(() =>
+      expect(fixture.componentInstance['tiempoVueloField']()).toEqual({ value: '12.5', unit: 's' }),
+    );
+
+    fixture.componentInstance.onEquipmentSelected('102');
+    expect(fixture.componentInstance['tiempoVueloField']()).toBeNull();
+    fixture.componentInstance.onFlightTimeChange({ value: '20', unit: 's' });
+
+    fixture.componentInstance.onEquipmentSelected('101');
+    expect(fixture.componentInstance['tiempoVueloField']()).toEqual({ value: '12.5', unit: 's' });
+    fixture.componentInstance.onEquipmentSelected('102');
+    expect(fixture.componentInstance['tiempoVueloField']()).toEqual({ value: '20', unit: 's' });
+
+    await fixture.componentInstance.saveForm();
+    expect(updateSpy).toHaveBeenCalledWith(
+      'trial-123',
+      'series-1',
+      'shot-1',
+      expect.objectContaining({ chronometerId: 102, flightTime: 20 }),
+    );
+  });
 });

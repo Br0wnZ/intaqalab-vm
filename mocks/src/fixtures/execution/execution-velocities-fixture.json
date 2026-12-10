@@ -12,6 +12,19 @@
       "velocityLoss": 2.1,
       "velocityLossUnit": "M_S",
       "observations": "Sin incidencias."
+    },
+    {
+      "radarDopplerId": 2,
+      "antennaId": 5,
+      "initialVelocity": 851.2,
+      "initialVelocityUnit": "M_S",
+      "softwareUncertainty": 0.6,
+      "softwareUncertaintyUnit": "M_S",
+      "cadence": 598,
+      "cadenceUnit": "SPM",
+      "velocityLoss": 2.3,
+      "velocityLossUnit": "M_S",
+      "observations": "Segunda configuración de equipo."
     }
   ]
 }

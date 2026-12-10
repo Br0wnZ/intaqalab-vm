@@ -6,7 +6,7 @@
 
 ## Contexto
 
-El backend expone `?revision=baseline|execution` en los GET `planning/info`, `planning/series`, `planning/conditions`, `planning/munitions`, `planning/armament` y `planning/measures` (ver `apis/planning-changes-openapi.json`). `baseline` (valor por defecto del backend) devuelve la planificación base sin cambios; `execution` devuelve la base más los cambios `ACCEPTED` aplicados desde ejecución. Todos los GET de planning lanzados desde Execution deben pedir `execution`. La vista de planificación normal pide `baseline`.
+El backend expone `?revision=baseline|execution` en los GET `planning/info`, `planning/series`, `planning/conditions`, `planning/munitions`, `planning/armament` y `planning/measures` (ver `apis/planning-api.json`). `baseline` (valor por defecto del backend) devuelve la planificación base sin cambios; `execution` devuelve la base más los cambios `ACCEPTED` aplicados desde ejecución. Todos los GET de planning lanzados desde Execution deben pedir `execution`. La vista de planificación normal pide `baseline`.
 
 Los servicios de la lib `planning` y de `@intaqalab/data-access-planning` son `@Service()` root: un provider de ruta o de componente (p. ej. el diálogo "Modificar planificación") no los alcanza.
 

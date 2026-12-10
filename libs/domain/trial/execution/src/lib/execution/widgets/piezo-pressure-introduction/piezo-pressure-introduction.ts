@@ -34,6 +34,7 @@ import type { WidgetFormState } from '../../models/execution-grid.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { FormTouchDirective } from '../directives/form-touch.directive';
+import { uniqueEquipmentSelectorOptions, zipEquipmentSelectionRows } from '../utils/equipment-selector-options';
 import { createSelectionGuard, shotSelectionKey } from '../utils/selection-guard';
 import {
   mapSelectedShotStatus,
@@ -309,8 +310,8 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
   // ── Options: Equipos desde API (con fallback a store) ────────────────────────
   /**
    * Opciones combinadas Captador / Registrador / Amplificador:
-   * Producto cartesiano de los items cargados desde la API y seleccionados en el selector de equipos
-   * para la serie y disparo activos.
+   * Combinaciones configuradas en el selector para la serie y disparo activos,
+   * emparejadas por orden de configuración.
    * Formato de valor: "captadorId|registradorId|amplificadorId"
    */
   protected readonly piezoEquipmentOptions = computed(() => {
@@ -320,53 +321,51 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
     const selections = this.#initialPiezoPressureEquipments().filter(
       (selection) => selection.seriesIds?.includes(serie) && selection.shotIds?.includes(disparo),
     );
-    const captadorIds = new Set(
-      selections
-        .filter((selection) => selection.categoryId === EquipmentTypeEnum.PIEZOELECTRIC_SENSOR)
-        .map((selection) => String(selection.equipmentItemId)),
-    );
-    const registradorIds = new Set(
-      selections
-        .filter(
-          (selection) =>
-            selection.categoryId === EquipmentTypeEnum.DATA_ACQUISITION_SYSTEM ||
-            selection.categoryId === EquipmentTypeEnum.RECORDER,
-        )
-        .map((selection) => String(selection.equipmentItemId)),
-    );
-    const amplificadorIds = new Set(
-      selections
-        .filter((selection) => selection.categoryId === EquipmentTypeEnum.AMPLIFIER)
-        .map((selection) => String(selection.equipmentItemId)),
-    );
+    const itemsByCategory = this.#itemsByCategory();
+    const captadores = selections
+      .filter((selection) => selection.categoryId === EquipmentTypeEnum.PIEZOELECTRIC_SENSOR)
+      .map((selection) => {
+        const selectionId = String(selection.equipmentItemId);
+        return (
+          (itemsByCategory[EquipmentTypeEnum.PIEZOELECTRIC_SENSOR] ?? []).find((item) =>
+            matchesEquipmentId(new Set([selectionId]), item.id),
+          ) ?? null
+        );
+      });
+    const registradorCatalog = [
+      ...(itemsByCategory[EquipmentTypeEnum.DATA_ACQUISITION_SYSTEM] ?? []),
+      ...(itemsByCategory[EquipmentTypeEnum.RECORDER] ?? []),
+    ];
+    const registradores = selections
+      .filter(
+        (selection) =>
+          selection.categoryId === EquipmentTypeEnum.DATA_ACQUISITION_SYSTEM ||
+          selection.categoryId === EquipmentTypeEnum.RECORDER,
+      )
+      .map((selection) => {
+        const selectionId = String(selection.equipmentItemId);
+        return registradorCatalog.find((item) => matchesEquipmentId(new Set([selectionId]), item.id)) ?? null;
+      });
+    const amplificadores = selections
+      .filter((selection) => selection.categoryId === EquipmentTypeEnum.AMPLIFIER)
+      .map((selection) => {
+        const selectionId = String(selection.equipmentItemId);
+        return (
+          (itemsByCategory[EquipmentTypeEnum.AMPLIFIER] ?? []).find((item) =>
+            matchesEquipmentId(new Set([selectionId]), item.id),
+          ) ?? null
+        );
+      });
 
-    const captadores = (this.#itemsByCategory()[EquipmentTypeEnum.PIEZOELECTRIC_SENSOR] ?? []).filter((item) =>
-      matchesEquipmentId(captadorIds, item.id),
+    const result = zipEquipmentSelectionRows([captadores, registradores, amplificadores]).flatMap(
+      ([captador, registrador, amplificador]) => {
+        if (!captador || !registrador || !amplificador) return [];
+        const value = buildPiezoEquipmentCombinedValue(captador.id, registrador.id, amplificador.id);
+        if (!value) return [];
+        return [{ value, label: `${captador.label} / ${registrador.label} / ${amplificador.label}` }];
+      },
     );
-    const registradores = (
-      this.#itemsByCategory()[EquipmentTypeEnum.DATA_ACQUISITION_SYSTEM] ??
-      this.#itemsByCategory()[EquipmentTypeEnum.RECORDER] ??
-      []
-    ).filter((item) => matchesEquipmentId(registradorIds, item.id));
-    const amplificadores = (this.#itemsByCategory()[EquipmentTypeEnum.AMPLIFIER] ?? []).filter((item) =>
-      matchesEquipmentId(amplificadorIds, item.id),
-    );
-
-    const result: Array<{ value: string; label: string }> = [];
-    for (const captador of captadores) {
-      for (const registrador of registradores) {
-        for (const amplificador of amplificadores) {
-          const combined = buildPiezoEquipmentCombinedValue(captador.id, registrador.id, amplificador.id);
-          if (combined) {
-            result.push({
-              value: combined,
-              label: `${captador.label} / ${registrador.label} / ${amplificador.label}`,
-            });
-          }
-        }
-      }
-    }
-    return result;
+    return uniqueEquipmentSelectorOptions(result);
   });
 
   // ── Estado del disparo ──────────────────────────────────────────────────────
@@ -469,6 +468,7 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
   }
 
   onDisparoSelected(disparo: string | null): void {
+    this.#cacheCurrentShotDraft();
     const current = this.selectorFormModel();
     this.selectorFormModel.set({ ...current, disparo });
     this.#syncSelectionToStore(current.serie, disparo);
@@ -482,6 +482,7 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
   }
 
   #setSelection(serie: string | null, disparo: string | null): void {
+    this.#cacheCurrentShotDraft();
     this.selectorFormModel.set({ serie, disparo });
     this.#syncSelectionToStore(serie, disparo);
     void this.loadSelectedShotData();
@@ -517,14 +518,17 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
       }
       return next;
     });
+    this.#cacheCurrentShotDraft();
   }
 
   onDifferentialModelChange(data: ShotDifferentialPressureData): void {
     this.differentialPressureData.set(data);
+    this.#cacheCurrentShotDraft();
   }
 
   onTimesModelChange(data: ShotTimesData): void {
     this.timesData.set(data);
+    this.#cacheCurrentShotDraft();
   }
 
   // ── Ciclo de vida del formulario ─────────────────────────────────────────────
@@ -535,6 +539,7 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
     this.piezoPressures.set(structuredClone(stored.piezoPressures));
     this.differentialPressureData.set(structuredClone(stored.differentialPressureData));
     this.timesData.set(structuredClone(stored.timesData));
+    this.#cacheCurrentShotDraft();
     this.#syncSnapshot();
     this.shotLock.lock();
   }
@@ -559,6 +564,7 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
       differentialPressureData: payload.differentialPressureData ?? this.differentialPressureData(),
       timesData: payload.timesData ?? this.timesData(),
     });
+    this.#cacheCurrentShotDraft();
 
     // PUT remoto si hay IDs válidos
     if (fireTrialId && serie && disparo) {
@@ -587,12 +593,14 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
-      this.applyRemoteShotData(response);
+      const cached = this.#store.piezoPressureDrafts()[this.#piezoDraftKey(serie, disparo)];
+      this.applyRemoteShotData(cached ? { ...response, ...cached } : response);
     } catch {
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
-      this.applyRemoteShotData(null);
+      const cached = this.#store.piezoPressureDrafts()[this.#piezoDraftKey(serie, disparo)];
+      this.applyRemoteShotData(cached ?? null);
     }
   }
 
@@ -615,6 +623,8 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
       timesData: normalized.timesData,
     });
 
+    this.#cacheCurrentShotDraft();
+
     this.#syncSnapshot();
     this.shotLock.lock();
   }
@@ -625,5 +635,19 @@ export class PiezoPressureIntroduction extends BaseFormWidgetComponent {
 
   #syncSnapshot(): void {
     this.#dirtyTracker.syncSnapshot();
+  }
+
+  #cacheCurrentShotDraft(): void {
+    const { serie, disparo } = this.selectorFormModel();
+    if (!serie || !disparo) return;
+    this.#store.cachePiezoPressureDraft(this.#piezoDraftKey(serie, disparo), {
+      piezoPressures: this.piezoPressures(),
+      differentialPressureData: this.differentialPressureData(),
+      timesData: this.timesData(),
+    });
+  }
+
+  #piezoDraftKey(serie: string, disparo: string): string {
+    return JSON.stringify([serie, disparo]);
   }
 }

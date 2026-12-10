@@ -131,6 +131,7 @@ export interface EquipmentItemSelection {
   itemId: string;
   categoryId: EquipmentTypeEnum;
   magnitude?: EquipmentMeasureMagnitude | string | null;
+  munitionDenominationId?: string | null;
   channel?: number | null;
   series: string[];
   disparos: string[];
@@ -149,10 +150,12 @@ export interface EquipmentSelectionItem {
   equipmentItemId: number;
   /** Categoría del equipo de medición (clave de filtrado en Calibry). */
   categoryId: EquipmentTypeEnum;
-  /** Magnitud de medida del equipo (ATTACK o RECOIL). */
+  /** Magnitud de medida del equipo (por ejemplo, ATTACK o RECOIL). */
   magnitude?: EquipmentMagnitudeEnum | EquipmentMeasureMagnitude | string | null;
   /** Identificador de la medida planificada a la que se asigna el equipo. */
   measureId?: string;
+  /** Denominación de munición asignada en WEIGHT o CONDITIONING. */
+  munitionDenominationId?: string | null;
   /** Canal del equipo de medida (1–32). */
   channel?: number | null;
   /** Series a las que está asignado este equipo. */

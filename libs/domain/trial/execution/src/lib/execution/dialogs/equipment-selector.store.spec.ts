@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { AuthService, Role } from '@intaqalab/core';
+import { PlanningMunitionsService } from '@intaqalab/data-access-planning';
 import { QualificationTypeEnum } from '@intaqalab/models';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,7 +24,10 @@ describe('EquipmentSelectorStore', () => {
         series: [
           {
             seriesId: 's1',
-            measures: { ballisticsMeasures: [{ id: 'velocity-measure' }] },
+            measures: {
+              ballisticsMeasures: [{ id: 'velocity-measure' }],
+              munitionsMeasures: [{ id: 'weight-measure' }],
+            },
           },
         ],
       }),
@@ -44,9 +48,57 @@ describe('EquipmentSelectorStore', () => {
         qualificationType: QualificationTypeEnum.QUANTITATIVE,
         measurements: [EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL],
       },
+      {
+        id: 'weight-measure',
+        magnitudeCode: 'WEIGHT',
+        magnitudeLabel: 'Pesos',
+        qualificationType: QualificationTypeEnum.QUANTITATIVE,
+        measurements: [EquipmentMagnitudeTagEnum.PESOS],
+      },
     ],
     isLoading: () => false,
     error: () => null,
+  };
+
+  const mockPlanningMunitionsService = {
+    load: vi.fn(),
+    munitionsResource: {
+      hasValue: () => true,
+      value: () => ({
+        series: [
+          {
+            seriesId: 's1',
+            configurations: [
+              {
+                id: 'config-1',
+                seriesId: 's1',
+                denomination: { id: 'main-denomination', name: 'Munición planificada' },
+                munitionTypeId: 'main-type',
+                components: [
+                  {
+                    id: 'component-1',
+                    munitionTypeId: 'component-type',
+                    denomination: { id: 'component-denomination', name: 'Componente planificado' },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            seriesId: 's2',
+            configurations: [
+              {
+                id: 'config-2',
+                seriesId: 's2',
+                denomination: { id: 'other-denomination', name: 'Otra serie' },
+                munitionTypeId: 'other-type',
+                components: [],
+              },
+            ],
+          },
+        ],
+      }),
+    },
   };
 
   const mockExecutionService = {
@@ -54,6 +106,7 @@ describe('EquipmentSelectorStore', () => {
     loadEquipmentItemsByCategories: vi.fn().mockResolvedValue({
       [EquipmentTypeEnum.DOPPLER_RADAR]: [{ id: 'rd-1', label: 'Radar 1' }],
       [EquipmentTypeEnum.ANTENNA]: [{ id: 'ant-1', label: 'Antenna 1' }],
+      [EquipmentTypeEnum.BALANCE]: [{ id: 'balance-01', label: 'Balanza 1' }],
     }),
     equipmentSelectorResource: {
       status: signal<'resolved'>('resolved').asReadonly(),
@@ -93,6 +146,7 @@ describe('EquipmentSelectorStore', () => {
           },
         },
         { provide: EquipmentPlanningService, useValue: mockPlanningService },
+        { provide: PlanningMunitionsService, useValue: mockPlanningMunitionsService },
         { provide: EquipmentSelectionService, useValue: mockExecutionService },
         EquipmentSelectorStore,
       ],
@@ -106,9 +160,12 @@ describe('EquipmentSelectorStore', () => {
     TestBed.tick();
 
     expect(mockPlanningService.load).toHaveBeenCalledWith('trial-123');
+    expect(mockPlanningMunitionsService.load).toHaveBeenCalledWith('trial-123');
     expect(mockExecutionService.getEquipmentSelector).toHaveBeenCalledWith('trial-123');
     expect(store.visibleTags().length).toBeGreaterThan(0);
-    expect(store.enabledTagIds()).toEqual(new Set([EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL]));
+    expect(store.enabledTagIds()).toEqual(
+      new Set([EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL, EquipmentMagnitudeTagEnum.PESOS]),
+    );
     expect(store.selectedTagId()).toBe(EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL);
     expect(store.activeTagRows()).toHaveLength(1);
   });
@@ -118,6 +175,75 @@ describe('EquipmentSelectorStore', () => {
     TestBed.tick();
 
     expect(store.activeSeriesOptions().map((s) => s.value)).toEqual(['s1']);
+  });
+
+  it('shows planned munition denominations for selected weight series', async () => {
+    store.init(sampleData);
+    TestBed.tick();
+    store.selectTag(EquipmentMagnitudeTagEnum.PESOS);
+
+    expect(store.getItemsByCategory(EquipmentTypeEnum.MUNITION)).toEqual([
+      { id: 'main-denomination', label: 'Munición planificada' },
+      { id: 'component-denomination', label: 'Componente planificado' },
+    ]);
+    expect(store.getItemsByCategory(EquipmentTypeEnum.MUNITION, ['s1'])).toEqual([
+      { id: 'main-denomination', label: 'Munición planificada' },
+      { id: 'component-denomination', label: 'Componente planificado' },
+    ]);
+    expect(store.getItemsByCategory(EquipmentTypeEnum.MUNITION, ['s2'])).toEqual([
+      { id: 'other-denomination', label: 'Otra serie' },
+    ]);
+    expect(mockExecutionService.loadEquipmentItemsByCategories).toHaveBeenCalledWith([EquipmentTypeEnum.BALANCE]);
+
+    const row = store.activeTagRows()[0];
+    if (!row) throw new Error('Weight equipment row missing');
+    store.setFieldValue(row.rowId, 'balanza', 'balance-01');
+    store.setFieldValue(row.rowId, 'municion', 'main-denomination');
+    store.handleSeriesSelection(row.rowId, ['s1']);
+
+    expect(store.currentEquipments()).toContainEqual({
+      id: EquipmentMagnitudeTagEnum.PESOS,
+      selections: [
+        {
+          itemId: 'balance-01',
+          categoryId: EquipmentTypeEnum.BALANCE,
+          munitionDenominationId: 'main-denomination',
+          channel: null,
+          series: ['s1'],
+          disparos: ['d1'],
+        },
+      ],
+    });
+  });
+
+  it('limits each Pesos shot assignment to four distinct balances', () => {
+    store.init(sampleData);
+    TestBed.tick();
+    store.selectTag(EquipmentMagnitudeTagEnum.PESOS);
+
+    for (let index = 0; index < 5; index++) store.addRow();
+    const rows = store.activeTagRows();
+    if (rows.length !== 6) throw new Error('Expected six weight rows');
+
+    rows.slice(0, 4).forEach((row, index) => {
+      store.setRowSeries(row.rowId, ['s1']);
+      store.setRowDisparos(row.rowId, ['d1']);
+      store.setFieldValue(row.rowId, 'balanza', `balance-${index + 1}`);
+    });
+
+    const fifthRow = rows[4];
+    const sixthRow = rows[5];
+    if (!fifthRow || !sixthRow) throw new Error('Unassigned weight rows missing');
+    store.setRowSeries(fifthRow.rowId, ['s1']);
+    store.setRowDisparos(fifthRow.rowId, ['d1']);
+    expect(store.isFieldOptionDisabled(fifthRow.rowId, 'balanza', 'balance-1')).toBe(false);
+    expect(store.isFieldOptionDisabled(fifthRow.rowId, 'balanza', 'balance-5')).toBe(true);
+    store.setFieldValue(fifthRow.rowId, 'balanza', 'balance-5');
+    expect(store.activeTagRows()[4]?.fieldValues['balanza']).toBeUndefined();
+
+    store.setFieldValue(sixthRow.rowId, 'balanza', 'balance-5');
+    store.handleSeriesSelection(sixthRow.rowId, ['s1']);
+    expect(store.activeTagRows()[5]?.disparos).toEqual([]);
   });
 
   it('manages rows addition, update and removal', () => {
@@ -138,6 +264,114 @@ describe('EquipmentSelectorStore', () => {
     store.removeRow(firstRowId);
     expect(store.activeTagRows()).toHaveLength(1);
     expect(store.activeTagRows()[0]?.rowId).not.toBe(firstRowId);
+  });
+
+  it.each([
+    ['radar_doppler', 'rd-1', 'rd-2'],
+    ['antena', 'ant-1', 'ant-2'],
+  ])(
+    'reserves %s for shared shots across pages and releases it after changing or deleting its row',
+    (fieldKey, itemId, replacementId) => {
+      store.init(sampleData);
+      TestBed.tick();
+
+      const firstRowId = store.activeTagRows()[0]?.rowId;
+      if (!firstRowId) throw new Error('First row ID undefined');
+      for (let i = 0; i < 5; i++) store.addRow();
+      store.setPageIndex(1);
+      const otherRowId = store.paginatedRows()[0]?.rowId;
+      if (!otherRowId) throw new Error('Other row ID undefined');
+
+      store.setRowSeries(firstRowId, ['s1']);
+      store.setRowDisparos(firstRowId, ['d1']);
+      store.setRowSeries(otherRowId, ['s1']);
+      store.setRowDisparos(otherRowId, ['d1']);
+      store.setFieldValue(firstRowId, fieldKey, itemId);
+      expect(store.isFieldOptionDisabled(firstRowId, fieldKey, itemId)).toBe(false);
+      expect(store.isFieldOptionDisabled(otherRowId, fieldKey, itemId)).toBe(true);
+      expect(store.isFieldOptionDisabled(otherRowId, fieldKey, replacementId)).toBe(false);
+
+      store.setFieldValue(firstRowId, fieldKey, replacementId);
+      expect(store.isFieldOptionDisabled(otherRowId, fieldKey, itemId)).toBe(false);
+      expect(store.isFieldOptionDisabled(otherRowId, fieldKey, replacementId)).toBe(true);
+
+      store.removeRow(firstRowId);
+      expect(store.isFieldOptionDisabled(otherRowId, fieldKey, replacementId)).toBe(false);
+    },
+  );
+
+  it.each([
+    ['radar_doppler', 'rd-1'],
+    ['antena', 'ant-1'],
+  ])('only reserves %s while rows share at least one shot', (fieldKey, itemId) => {
+    store.init(sampleData);
+    TestBed.tick();
+    store.addRow();
+    const [firstRow, otherRow] = store.activeTagRows();
+    if (!firstRow || !otherRow) throw new Error('Equipment rows undefined');
+
+    store.setFieldValue(firstRow.rowId, fieldKey, itemId);
+    store.setRowSeries(firstRow.rowId, ['s1', 's2']);
+    store.setRowSeries(otherRow.rowId, ['s1', 's2']);
+    store.setRowDisparos(firstRow.rowId, ['d1']);
+    store.setRowDisparos(otherRow.rowId, ['d2']);
+    expect(store.isFieldOptionDisabled(otherRow.rowId, fieldKey, itemId)).toBe(false);
+
+    store.setRowDisparos(otherRow.rowId, ['d1', 'd2']);
+    expect(store.isFieldOptionDisabled(otherRow.rowId, fieldKey, itemId)).toBe(true);
+
+    store.setRowDisparos(otherRow.rowId, []);
+    expect(store.isFieldOptionDisabled(otherRow.rowId, fieldKey, itemId)).toBe(false);
+
+    store.setRowDisparos(otherRow.rowId, ['d1']);
+    expect(store.isFieldOptionDisabled(otherRow.rowId, fieldKey, itemId)).toBe(true);
+    store.setRowDisparos(firstRow.rowId, ['d2']);
+    expect(store.isFieldOptionDisabled(otherRow.rowId, fieldKey, itemId)).toBe(false);
+
+    store.setRowDisparos(firstRow.rowId, []);
+    expect(store.isFieldOptionDisabled(otherRow.rowId, fieldKey, itemId)).toBe(false);
+  });
+
+  it.each([
+    ['radar_doppler', 'rd-1'],
+    ['antena', 'ant-1'],
+  ])('blocks shots occupied by a shared %s, including automatic series selection', (fieldKey, itemId) => {
+    store.init({ ...sampleData, serieDisparoMap: { s1: ['d1', 'd2'] } });
+    TestBed.tick();
+    const firstRowId = store.activeTagRows()[0]?.rowId;
+    if (!firstRowId) throw new Error('First row ID undefined');
+    for (let i = 0; i < 5; i++) store.addRow();
+    store.setPageIndex(1);
+    const otherRowId = store.paginatedRows()[0]?.rowId;
+    if (!otherRowId) throw new Error('Other row ID undefined');
+
+    store.setRowSeries(firstRowId, ['s1']);
+    store.setRowSeries(otherRowId, ['s1']);
+    store.setRowDisparos(firstRowId, ['d1']);
+    store.setRowDisparos(otherRowId, ['d2']);
+    expect(store.isShotOptionDisabled(otherRowId, 'd1')).toBe(false);
+    store.setFieldValue(firstRowId, fieldKey, itemId);
+    store.setFieldValue(otherRowId, fieldKey, itemId);
+
+    expect(store.isShotOptionDisabled(otherRowId, 'd1')).toBe(true);
+    expect(store.isShotOptionDisabled(otherRowId, 'd2')).toBe(false);
+    expect(store.isShotOptionDisabled(firstRowId, 'd2')).toBe(true);
+    expect(store.isShotOptionDisabled(firstRowId, 'd1')).toBe(false);
+
+    store.setRowDisparos(otherRowId, ['d1', 'd2']);
+    expect(store.activeTagRows().find((row) => row.rowId === otherRowId)?.disparos).toEqual(['d2']);
+    store.handleSeriesSelection(otherRowId, ['__ALL_SERIES__']);
+    expect(store.activeTagRows().find((row) => row.rowId === otherRowId)?.disparos).toEqual(['d2']);
+
+    store.setRowDisparos(firstRowId, []);
+    expect(store.isShotOptionDisabled(otherRowId, 'd1')).toBe(false);
+    store.setRowDisparos(firstRowId, ['d1']);
+    expect(store.isShotOptionDisabled(otherRowId, 'd1')).toBe(true);
+    store.setFieldValue(firstRowId, fieldKey, '');
+    expect(store.isShotOptionDisabled(otherRowId, 'd1')).toBe(false);
+    store.setFieldValue(firstRowId, fieldKey, itemId);
+    store.removeRow(firstRowId);
+    expect(store.isShotOptionDisabled(otherRowId, 'd1')).toBe(false);
   });
 
   it('handles series selection with select all option expanding to available planned series', () => {

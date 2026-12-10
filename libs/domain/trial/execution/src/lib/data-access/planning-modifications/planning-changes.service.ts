@@ -7,7 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import type {
   ApplyPlanningChangesRequest,
   CreatePlanningChangesRequest,
-  PlanningChange,
+  PlanningChangesResponse,
 } from '../../execution/models/planning-changes.models';
 import type { PathSegment } from '../execution/shared/execution-endpoints';
 import { planningUrl } from '../execution/shared/execution-endpoints';
@@ -26,7 +26,7 @@ export class PlanningChangesService {
 
   readonly #fetchTarget = signal<PlanningChangesTarget | null>(null);
 
-  readonly resource = httpResource<PlanningChange[]>(() => {
+  readonly resource = httpResource<PlanningChangesResponse>(() => {
     const target = this.#target();
     if (!target) return undefined;
 
@@ -36,7 +36,7 @@ export class PlanningChangesService {
     };
   });
 
-  readonly #fetchResource = httpResource<PlanningChange[]>(() => {
+  readonly #fetchResource = httpResource<PlanningChangesResponse>(() => {
     const target = this.#fetchTarget();
     if (!target) return undefined;
 
@@ -54,17 +54,19 @@ export class PlanningChangesService {
     this.resource.reload();
   }
 
-  async fetch(fireTrialId: FireTrial['id']): Promise<PlanningChange[]> {
+  async fetch(fireTrialId: FireTrial['id']): Promise<PlanningChangesResponse> {
     this.#fetchTarget.set({ fireTrialId });
     return awaitResourceValue(this.#fetchResource, this.#injector);
   }
 
-  async create(fireTrialId: FireTrial['id'], request: CreatePlanningChangesRequest): Promise<PlanningChange[]> {
-    return firstValueFrom(this.#http.post<PlanningChange[]>(this.#buildUrl(fireTrialId, 'changes'), request));
+  async create(fireTrialId: FireTrial['id'], request: CreatePlanningChangesRequest): Promise<PlanningChangesResponse> {
+    return firstValueFrom(this.#http.post<PlanningChangesResponse>(this.#buildUrl(fireTrialId, 'changes'), request));
   }
 
-  async apply(fireTrialId: FireTrial['id'], request: ApplyPlanningChangesRequest): Promise<PlanningChange[]> {
-    return firstValueFrom(this.#http.post<PlanningChange[]>(this.#buildUrl(fireTrialId, 'changes', 'apply'), request));
+  async apply(fireTrialId: FireTrial['id'], request: ApplyPlanningChangesRequest): Promise<PlanningChangesResponse> {
+    return firstValueFrom(
+      this.#http.post<PlanningChangesResponse>(this.#buildUrl(fireTrialId, 'changes', 'apply'), request),
+    );
   }
 
   #buildUrl(fireTrialId: FireTrial['id'], ...segments: readonly PathSegment[]): string {

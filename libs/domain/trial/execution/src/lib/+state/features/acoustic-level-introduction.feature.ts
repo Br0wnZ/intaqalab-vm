@@ -7,9 +7,14 @@ import type { AcousticLevelIntroductionState } from '../execution-state.models';
 
 interface AcousticLevelIntroductionSlice {
   acousticLevelIntroduction: AcousticLevelIntroductionState;
+  acousticLevelEquipmentDrafts: Record<
+    string,
+    { draft: Partial<AcousticLevelIntroductionState>; baseline: Partial<AcousticLevelIntroductionState> | null }
+  >;
 }
 
 const initialState: AcousticLevelIntroductionSlice = {
+  acousticLevelEquipmentDrafts: {},
   acousticLevelIntroduction: {
     serie: null,
     disparo: null,
@@ -72,6 +77,37 @@ export function withAcousticLevelIntroduction() {
       updateAcousticLevelIntroduction(updates: Partial<AcousticLevelIntroductionState>): void {
         patchState(store, (state) => ({
           acousticLevelIntroduction: { ...state.acousticLevelIntroduction, ...updates },
+        }));
+      },
+      cacheAcousticLevelEquipmentDraft(key: string, remote: Partial<AcousticLevelIntroductionState>): void {
+        patchState(store, (state) => {
+          const current = state.acousticLevelEquipmentDrafts[key];
+          if (current?.baseline !== null && current?.baseline !== undefined) return {};
+          return {
+            acousticLevelEquipmentDrafts: {
+              ...state.acousticLevelEquipmentDrafts,
+              [key]: { draft: current?.draft ?? structuredClone(remote), baseline: structuredClone(remote) },
+            },
+          };
+        });
+      },
+      updateAcousticLevelEquipmentDraft(key: string, draft: Partial<AcousticLevelIntroductionState>): void {
+        patchState(store, (state) => ({
+          acousticLevelEquipmentDrafts: {
+            ...state.acousticLevelEquipmentDrafts,
+            [key]: {
+              draft: structuredClone(draft),
+              baseline: state.acousticLevelEquipmentDrafts[key]?.baseline ?? null,
+            },
+          },
+        }));
+      },
+      saveAcousticLevelEquipmentDraft(key: string, saved: Partial<AcousticLevelIntroductionState>): void {
+        patchState(store, (state) => ({
+          acousticLevelEquipmentDrafts: {
+            ...state.acousticLevelEquipmentDrafts,
+            [key]: { draft: structuredClone(saved), baseline: structuredClone(saved) },
+          },
         }));
       },
     })),

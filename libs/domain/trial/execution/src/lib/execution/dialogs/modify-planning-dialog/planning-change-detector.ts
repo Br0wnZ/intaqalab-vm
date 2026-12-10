@@ -31,6 +31,20 @@ export class PlanningChangeDetector {
     return [...this.#detectedBySection.values()].flat().sort((left, right) => left.key.localeCompare(right.key));
   }
 
+  refreshExecutionContext(context: PlanningChangeContext): ReadonlyMap<PlanningSection, PlanningDetectedChange[]> {
+    for (const [section, snapshot] of this.#sectionSnapshots) {
+      this.#detectedBySection.set(section, diffPlanningFormSnapshot(snapshot, context));
+    }
+    return new Map(this.#detectedBySection);
+  }
+
+  rebaseSectionSnapshot(section: PlanningSection): void {
+    const snapshot = this.#sectionSnapshots.get(section);
+    if (!snapshot) return;
+    this.#sectionSnapshots.set(section, { ...snapshot, baseline: structuredClone(snapshot.current) });
+    this.#detectedBySection.set(section, []);
+  }
+
   rebaseFormSnapshots(): void {
     for (const [section, snapshot] of this.#sectionSnapshots) {
       this.#sectionSnapshots.set(section, {

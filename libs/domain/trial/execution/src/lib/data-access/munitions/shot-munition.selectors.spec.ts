@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type { NormalizedMunitionConfig } from '../models';
-import { filterConfigsForShot, isConfigAssignedToShot, selectShotMunitionComponents } from './shot-munition.selectors';
+import {
+  filterConfigsForShot,
+  isConfigAssignedToShot,
+  selectPlannedMunitionDenominations,
+  selectShotMunitionComponents,
+} from './shot-munition.selectors';
 
 describe('shot-munition.selectors', () => {
   const sampleConfigs: NormalizedMunitionConfig[] = [
@@ -172,6 +177,58 @@ describe('shot-munition.selectors', () => {
 
       expect(shot3Options).toHaveLength(1);
       expect(shot3Options[0].value).toBe('type-granada-mortero');
+    });
+  });
+
+  describe('selectPlannedMunitionDenominations', () => {
+    it('resolves a saved denomination ID without replacing it with the component type ID', () => {
+      expect(selectPlannedMunitionDenominations(sampleConfigs, ['serie-a'], ['shot-1'], 'den-155')).toContainEqual({
+        id: 'den-155',
+        label: '155mm HE',
+      });
+    });
+
+    it('returns planned denomination IDs and labels for selected series', () => {
+      expect(selectPlannedMunitionDenominations(sampleConfigs, ['serie-a'])).toEqual([
+        { id: 'den-155', label: '155mm HE' },
+        { id: 'den-esp-4ap', label: '4AP' },
+        { id: 'den-gm', label: 'GM 81mm' },
+      ]);
+    });
+
+    it('filters planned denominations by selected shots when provided', () => {
+      expect(selectPlannedMunitionDenominations(sampleConfigs, ['serie-a'], ['shot-1'])).toEqual([
+        { id: 'den-155', label: '155mm HE' },
+        { id: 'den-esp-4ap', label: '4AP' },
+      ]);
+    });
+
+    it('does not use component type ID when planned denomination is missing', () => {
+      const config = sampleConfigs[0];
+      if (!config?.mainComponent) throw new Error('Sample main component missing');
+      const configWithoutMainDenomination: NormalizedMunitionConfig = {
+        ...config,
+        mainComponent: { ...config.mainComponent, denominationId: null },
+      };
+
+      expect(selectPlannedMunitionDenominations([configWithoutMainDenomination], ['serie-a'])).toEqual([
+        { id: 'den-esp-4ap', label: '4AP' },
+      ]);
+    });
+
+    it('deduplicates planned denominations across configurations', () => {
+      const mainComponent = sampleConfigs[0]?.mainComponent;
+      if (!mainComponent) throw new Error('Sample main component missing');
+      const duplicateConfig: NormalizedMunitionConfig = {
+        ...sampleConfigs[0],
+        id: 'cfg-duplicate',
+        mainComponent: {
+          ...mainComponent,
+          id: 'main-duplicate',
+        },
+      };
+
+      expect(selectPlannedMunitionDenominations([...sampleConfigs, duplicateConfig], ['serie-a'])).toHaveLength(3);
     });
   });
 });

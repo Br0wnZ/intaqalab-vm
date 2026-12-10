@@ -212,7 +212,7 @@ interface JltMaoSelectForm {
             floatLabel="always"
             class="w-40 shrink-0"
             [opciones]="angleOptions"
-            [placeholder]="'0,000'"
+            [placeholder]="oltPlaceholder()"
             [value]="oltDisplayField()"
             [readOnly]="oltReadOnly() || shotLock.readOnly()"
             [unitDisabled]="false"
@@ -410,6 +410,8 @@ export class JltMao extends BaseFormWidgetComponent {
   readonly #selectionKey = computed(() => shotSelectionKey(this.formModel().serie, this.formModel().disparo));
   readonly #selectionGuard = createSelectionGuard(() => this.#selectionKey());
   readonly #lastLoadedActiveSelection = signal<string | null>(null);
+  #lastExecutionStateVersion: { fireTrialId: string; updatedAt: string } | null = null;
+  #calibryRefreshRequestId = 0;
 
   // ── Unit options ──────────────────────────────────────────────────────────
   protected readonly angleOptions = [AngleUnitEnum.DEGREES, AngleUnitEnum.MILS, AngleUnitEnum.RAD].map((unit) => ({
@@ -428,7 +430,7 @@ export class JltMao extends BaseFormWidgetComponent {
     return resource.hasValue()
       ? resource.value().items.map((item) => ({
           value: String(item.id),
-          label: [item.denominationName, item.tag].filter(Boolean).join(' / '),
+          label: item.serialNumber || [item.denominationName, item.tag].filter(Boolean).join(' / '),
         }))
       : this.#store.jltMao().piquetaOptions;
   });
@@ -621,12 +623,23 @@ export class JltMao extends BaseFormWidgetComponent {
   protected readonly distanciaPiqueReadOnly = computed(() => !this.#canEditSetup());
   protected readonly alturaFuncionamientoReadOnly = computed(() => !this.#canEditSetup());
   protected readonly oltReadOnly = computed(
-    () => !this.#canEditSetup() || Boolean(this.remoteData()?.lineOfFireOrientationReadOnly),
+    () =>
+      !this.#canEditSetup() ||
+      Boolean(this.remoteData()?.lineOfFireOrientationReadOnly) ||
+      this.formModel().piqueta !== null,
   );
   protected readonly piquetaDisabled = computed(
-    () => !this.#canEditSetup() || Boolean(this.remoteData()?.lineOfFireOrientationReadOnly),
+    () =>
+      !this.#canEditSetup() ||
+      Boolean(this.remoteData()?.lineOfFireOrientationReadOnly) ||
+      this.#parseNum(this.oltField()) !== null,
   );
-  protected readonly angularDifferenceReadOnly = this.piquetaDisabled;
+  protected readonly angularDifferenceReadOnly = computed(
+    () =>
+      !this.#canEditSetup() ||
+      Boolean(this.remoteData()?.lineOfFireOrientationReadOnly) ||
+      this.#parseNum(this.oltField()) !== null,
+  );
   protected readonly anguloTiroReadOnly = computed(
     () => !this.#canEditSetup() || Boolean(this.remoteData()?.shootingAngleReadOnly),
   );
@@ -649,6 +662,9 @@ export class JltMao extends BaseFormWidgetComponent {
       unit,
     );
   });
+  protected readonly oltPlaceholder = computed(() =>
+    this.oltDisplayField() === null && !this.oltReadOnly() && !this.shotLock.readOnly() ? 'OLT' : '0,000',
+  );
   protected readonly distanciaPiqueDisplayField = computed(() => this.distanciaPiqueField());
   protected readonly alturaFuncionamientoDisplayField = computed(() => this.alturaFuncionamientoField());
   protected readonly anguloTiroDisplayField = computed(() => this.anguloTiroField());
@@ -776,6 +792,22 @@ export class JltMao extends BaseFormWidgetComponent {
   constructor() {
     super();
 
+    effect(() => {
+      const state = this.#store.executionState();
+      const fireTrialId = this.#store.fireTrialId();
+      if (!state || !fireTrialId) return;
+
+      const previous = this.#lastExecutionStateVersion;
+      this.#lastExecutionStateVersion = { fireTrialId, updatedAt: state.updatedAt };
+      if (!previous || previous.fireTrialId !== fireTrialId || previous.updatedAt === state.updatedAt) return;
+
+      const { serie, disparo } = untracked(() => this.formModel());
+      if (!serie || !disparo) return;
+
+      const selectionKey = shotSelectionKey(serie, disparo);
+      untracked(() => void this.#refreshCalibryResult(fireTrialId, serie, disparo, selectionKey));
+    });
+
     /* Legacy Planning effects disabled: backend response is W15's sole source of values.
     effect(() => {
       const plannedOlt = this.plannedOlt();
@@ -862,6 +894,9 @@ export class JltMao extends BaseFormWidgetComponent {
   onPiquetaSelected(piqueta: string | null): void {
     if (this.piquetaDisabled()) return;
     this.formModel.update((model) => ({ ...model, piqueta }));
+    if (piqueta !== null) {
+      this.oltField.set(null);
+    }
   }
 
   onOltChanged(olt: InputFieldValue): void {
@@ -873,6 +908,9 @@ export class JltMao extends BaseFormWidgetComponent {
     }
 
     this.oltField.set(olt);
+    if (this.#parseNum(olt) !== null) {
+      this.formModel.update((model) => ({ ...model, piqueta: null }));
+    }
   }
 
   protected onTtnInput(event: Event): void {
@@ -908,6 +946,7 @@ export class JltMao extends BaseFormWidgetComponent {
   }
 
   async #loadSelectedShotData(): Promise<void> {
+    this.#calibryRefreshRequestId += 1;
     const fireTrialId = this.#store.fireTrialId();
     const { serie, disparo } = this.formModel();
     const selectionKey = this.#selectionKey();
@@ -960,6 +999,36 @@ export class JltMao extends BaseFormWidgetComponent {
 
   protected retrySelectedShotLoad(): void {
     void this.#loadSelectedShotData();
+  }
+
+  async #refreshCalibryResult(
+    fireTrialId: string,
+    serie: string,
+    disparo: string,
+    selectionKey: string,
+  ): Promise<void> {
+    const requestId = ++this.#calibryRefreshRequestId;
+    try {
+      const response = await this.#shotJltMaoService.fetchShotJltMao(fireTrialId, serie, disparo);
+      if (
+        requestId !== this.#calibryRefreshRequestId ||
+        this.#store.fireTrialId() !== fireTrialId ||
+        this.#selectionKey() !== selectionKey
+      ) {
+        return;
+      }
+
+      const remote = this.#store.jltMao().remote;
+      this.#store.updateJltMao({
+        remote: {
+          ...(remote ?? {}),
+          ...(response.calibryCalculation !== undefined ? { calibryCalculation: response.calibryCalculation } : {}),
+          calibryResult: response.calibryResult ?? null,
+        },
+      });
+    } catch (error) {
+      console.error('Failed to refresh JLT MAO Calibry result', error);
+    }
   }
 
   #applyRemoteShotData(response: ShotJltMaoResponse): void {

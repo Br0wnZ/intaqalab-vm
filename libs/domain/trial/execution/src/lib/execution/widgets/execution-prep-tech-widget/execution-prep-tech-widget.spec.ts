@@ -78,12 +78,13 @@ function createMockStore(overrides?: {
     isLoadingReadiness: signal(overrides?.isLoadingReadiness ?? false),
     isSavingReadiness: signal(false),
     fireTrialId: signal<string | null>('trial-123'),
+    isExecutionStarted: signal(false),
     isTrialReadOnly: vi.fn().mockReturnValue(false),
     executionCapabilities: vi.fn().mockReturnValue({
       canEditSetup: true,
-      canUpdateParticipatingEquipment: true,
-      canRegisterNewShots: true,
-      canEditExecutedShots: true,
+      canUpdateParticipatingEquipment: false,
+      canRegisterNewShots: false,
+      canEditExecutedShots: false,
       isReadOnly: false,
     }),
     saveProfileReadiness: vi.fn().mockResolvedValue({ updatedSeries: [], failures: [] }),
@@ -132,7 +133,8 @@ async function runSetup(options: SetupOptions = {}) {
       provideHttpClientTesting(),
       { provide: ExecutionStore, useValue: mockStore },
       { provide: WidgetStateService, useValue: mockWidgetStateService },
-      { provide: ToastrService, useValue: mockToastrService }, provideTranslateService(),
+      { provide: ToastrService, useValue: mockToastrService },
+      provideTranslateService(),
     ],
   });
 
@@ -148,6 +150,26 @@ async function runSetup(options: SetupOptions = {}) {
 describe('ExecutionPrepTechWidgetComponent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each([
+    { profile: 'armamento', apiProfile: 'ARMAMENT' },
+    { profile: 'municiones', apiProfile: 'MUNITIONS' },
+    { profile: 'velocidades', apiProfile: 'VELOCITIES' },
+    { profile: 'presiones', apiProfile: 'PRESSURES' },
+    { profile: 'video', apiProfile: 'VIDEO' },
+    { profile: 'trayectografia', apiProfile: 'TRAJECTOGRAPHY' },
+  ] as const)('saves $profile readiness before execution starts', async ({ profile, apiProfile }) => {
+    const { view, mockStore } = await runSetup({
+      profile,
+      storeOverrides: { planningSeries: createMockPlanningSeries() },
+    });
+    expect(mockStore.isExecutionStarted()).toBe(false);
+    view.fixture.componentInstance.toggleSerie(0, true);
+    await view.fixture.componentInstance.saveForm();
+    expect(mockStore.saveProfileReadiness).toHaveBeenCalledWith('trial-123', apiProfile, [
+      { seriesId: SERIE_ID_1, isReady: true, observations: '' },
+    ]);
   });
 
   describe('Initial rendering', () => {
@@ -402,7 +424,8 @@ describe('ExecutionPrepTechWidgetComponent', () => {
           provideHttpClientTesting(),
           { provide: ExecutionStore, useValue: mockStore },
           { provide: WidgetStateService, useValue: widgetStateService },
-          { provide: ToastrService, useValue: createMockToastrService() }, provideTranslateService(),
+          { provide: ToastrService, useValue: createMockToastrService() },
+          provideTranslateService(),
         ],
       });
       const loader = TestbedHarnessEnvironment.loader(view.fixture);

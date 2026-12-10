@@ -11,7 +11,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import type { MasterData, TargetDimension, TargetThickness } from '@intaqalab/models';
-import { SHOT_CONDITIONS_UNIT_OPTIONS } from '@intaqalab/models';
+import { MeasureUnitEnum, SHOT_CONDITIONS_UNIT_OPTIONS } from '@intaqalab/models';
 import {
   Badge,
   ErrorState,
@@ -459,7 +459,10 @@ import { buildSeriesFromStore, mapDataToRequest } from './shooting-conditions.ma
                           [opciones]="unitOptions.orientation"
                           [showLabel]="false"
                           [disabled]="isShotReadonly(shot.shotId)"
-                          [value]="{ value: shot.orientation?.toString() ?? '', unit: shot.orientationUnit }"
+                          [value]="{
+                            value: shot.orientation?.toString() ?? '',
+                            unit: shot.orientationUnit || defaultOrientationUnit,
+                          }"
                           (valueChange)="onShotFieldChange(serieIdx, i, 'orientation', $event)"
                         >
                           <input
@@ -787,6 +790,7 @@ export class ShootingConditionsComponent implements OnInit {
 
   /** Opciones de unidad por campo — inmutables, vienen del enum del swagger. */
   readonly unitOptions = SHOT_CONDITIONS_UNIT_OPTIONS;
+  readonly defaultOrientationUnit = MeasureUnitEnum.MILS;
 
   readonly displayedColumns = computed(() =>
     this.seriesSignal().map((serie) => {
@@ -1040,8 +1044,8 @@ export class ShootingConditionsComponent implements OnInit {
                       targetMaterialId: '',
                       targetDimensionsId: '',
                       targetThicknessId: '',
-                      distance: 0,
-                      targetInclination: 0,
+                      distance: null,
+                      targetInclination: null,
                     }
                   : shot,
               ),

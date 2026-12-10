@@ -1,15 +1,14 @@
-import type { DenominationModel } from '../models/denominations.model';
 import type { MunitionComponentPostModel, MunitionStockFormModel } from '../models/munition-stock.model';
 
 export function getPayloadMunition(form: MunitionStockFormModel) {
   const associatedComponents = form.associatedComponents.map((component) => ({
     ...component,
-    denominationId: (component.denominationId as DenominationModel).id.toString(),
+    denominationId: component.denominationId,
   }));
 
   return {
     batch: form.batch,
-    denominationId: (form.denominationId as unknown as DenominationModel).id.toString(),
+    denominationId: form.denominationId,
     generalData: {
       clientId: form.generalData.clientId,
       entryDate: form.generalData.entryDate,
@@ -32,7 +31,7 @@ export function getPayloadMunitionComponents(form: MunitionStockFormModel) {
   for (const component of form.multipleComponentsData) {
     const valueToAdd: MunitionComponentPostModel = {
       batch: component.batch,
-      denominationId: (component.denominationId as DenominationModel).id.toString(),
+      denominationId: component.denominationId,
       generalData: {
         clientId: form.generalData.clientId,
         entryDate: form.generalData.entryDate,

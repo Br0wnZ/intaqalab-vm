@@ -1,14 +1,5 @@
 import type { Signal } from '@angular/core';
-import {
-  Component,
-  ViewEncapsulation,
-  computed,
-  effect,
-  inject,
-  input,
-  signal,
-  untracked,
-} from '@angular/core';
+import { Component, ViewEncapsulation, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -268,10 +259,11 @@ export class DatosBlancoBola extends BaseFormWidgetComponent {
     disparo: this.#store.datosBlancoBola().disparo,
   });
   protected readonly selectorForm = form(this.selectorFormModel);
-  protected readonly shotLock = injectShotFormLock(() => ({
-    serie: this.selectorFormModel().serie,
-    disparo: this.selectorFormModel().disparo,
-  }));
+  protected readonly shotLock = injectShotFormLock({
+    selectedSerieId: () => this.selectorFormModel().serie,
+    selectedShotId: () => this.selectorFormModel().disparo,
+    allowBeforeExecution: true,
+  });
 
   // ── Position signals ──────────────────────────────────────────────────────
   protected readonly blancoBolaPosition = signal<SoundLevelMeterValue | null>(null);

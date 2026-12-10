@@ -28,11 +28,12 @@ import { TranslatePipe } from '@ngx-translate/core';
 
 import { ExecutionStore } from '../../../+state/execution.store';
 import { EquipmentSelectionService, ShotIpgPressuresService } from '../../../data-access';
-import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import { EquipmentTypeEnum, type ShotIpgPressuresRequest, type WidgetFormState } from '../../models';
+import type { ShotIpgPressures } from '../../models/shot-ipg-pressures.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { FormTouchDirective } from '../directives/form-touch.directive';
+import { uniqueEquipmentSelectorOptions, zipEquipmentSelectionRows } from '../utils/equipment-selector-options';
 import { createSelectionGuard, shotSelectionKey } from '../utils/selection-guard';
 import {
   buildDisparoOptions,
@@ -60,7 +61,6 @@ interface DataFormModel {
   selector: 'inta-medidas-presion-ipg',
   imports: [
     FormField,
-    ReadonlyContentDirective,
     FormTouchDirective,
     MatButtonModule,
     MatFormFieldModule,
@@ -134,27 +134,15 @@ interface DataFormModel {
         class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start min-h-0 mt-4"
         #touch="intaFormTouch"
       >
-        <!-- Sensor IPG -->
+        <!-- Par de equipo IPG -->
         <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MEDIDAS_PRESION_IPG.SENSOR_IPG_LABEL' | translate }}</mat-label>
+          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MEDIDAS_PRESION_IPG.PAIR_LABEL' | translate }}</mat-label>
           <mat-select
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.MEDIDAS_PRESION_IPG.SENSOR_IPG_PLACEHOLDER' | translate"
-            [formField]="dataForm.sensorIpg"
+            [value]="activePairValue()"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.MEDIDAS_PRESION_IPG.PAIR_LABEL' | translate"
+            (selectionChange)="onIpgPairSelected($event.value)"
           >
-            @for (opt of sensorIpgOptions(); track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-
-        <!-- Micromódulo -->
-        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="w-full">
-          <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MEDIDAS_PRESION_IPG.MICROMODULO_LABEL' | translate }}</mat-label>
-          <mat-select
-            [placeholder]="'TRIAL_EXECUTION.WIDGETS.MEDIDAS_PRESION_IPG.MICROMODULO_PLACEHOLDER' | translate"
-            [formField]="dataForm.micromodulo"
-          >
-            @for (opt of micromoduloOptions(); track opt.value) {
+            @for (opt of ipgPairOptions(); track opt.value) {
               <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
             }
           </mat-select>
@@ -204,6 +192,7 @@ export class IpgPressureMeasurements extends BaseFormWidgetComponent {
   readonly #lastLoadedActiveSelection = signal<string | null>(null);
   readonly #itemsByCategory = signal<Record<string, Array<{ id: string; label: string }>>>({});
   readonly #initialIpgEquipments = injectInitialIpgPressureEquipments();
+  readonly #ipgPressureEntries = signal<ShotIpgPressures[]>([]);
 
   readonly #selectionKey = computed(() =>
     shotSelectionKey(this.selectorFormModel().serie, this.selectorFormModel().disparo),
@@ -250,48 +239,58 @@ export class IpgPressureMeasurements extends BaseFormWidgetComponent {
   });
 
   // ── Equipment Options (Sensor IPG & Micromódulo) ───────────────────────────
-  protected readonly sensorIpgOptions = computed(() => {
+  protected readonly ipgPairOptions = computed(() => {
     const { serie, disparo } = this.selectorFormModel();
     const assigned = this.#initialIpgEquipments().filter(
-      (s) =>
-        s.categoryId === EquipmentTypeEnum.IPG_SENSOR &&
-        (!s.seriesIds?.length || Boolean(serie && s.seriesIds.includes(serie))) &&
-        (!s.shotIds?.length || Boolean(disparo && s.shotIds.includes(disparo))),
+      (selection) =>
+        (!selection.seriesIds?.length || Boolean(serie && selection.seriesIds.includes(serie))) &&
+        (!selection.shotIds?.length || Boolean(disparo && selection.shotIds.includes(disparo))),
     );
-
-    const catalogItems = this.#itemsByCategory()[EquipmentTypeEnum.IPG_SENSOR] ?? [];
-    const fromAssigned = assigned.map((sel) => {
-      const found = catalogItems.find((item) => item.id === String(sel.equipmentItemId));
-      return {
-        value: String(sel.equipmentItemId),
-        label: found?.label ?? `Sensor IPG #${sel.equipmentItemId}`,
-      };
+    const sensorCatalog = this.#itemsByCategory()[EquipmentTypeEnum.IPG_SENSOR] ?? [];
+    const micromoduleCatalog = this.#itemsByCategory()[EquipmentTypeEnum.MICROMODULE] ?? [];
+    const sensors = assigned
+      .filter((selection) => selection.categoryId === EquipmentTypeEnum.IPG_SENSOR)
+      .map((selection) => {
+        const id = String(selection.equipmentItemId);
+        return sensorCatalog.find((item) => item.id === id) ?? { id, label: `Sensor IPG #${id}` };
+      });
+    const micromodules = assigned
+      .filter((selection) => selection.categoryId === EquipmentTypeEnum.MICROMODULE)
+      .map((selection) => {
+        const id = String(selection.equipmentItemId);
+        return micromoduleCatalog.find((item) => item.id === id) ?? { id, label: `Micromódulo #${id}` };
+      });
+    const assignedOptions = zipEquipmentSelectionRows([sensors, micromodules]).flatMap(([sensor, micromodule]) =>
+      sensor && micromodule
+        ? [{ value: `${sensor.id}|${micromodule.id}`, label: `${sensor.label} / ${micromodule.label}` }]
+        : [],
+    );
+    const fallbackOptions = zipEquipmentSelectionRows([
+      this.#store.medidasPresionIpg().sensorIpgOptions,
+      this.#store.medidasPresionIpg().micromoduloOptions,
+    ]).flatMap(([sensor, micromodule]) =>
+      sensor && micromodule
+        ? [{ value: `${sensor.value}|${micromodule.value}`, label: `${sensor.label} / ${micromodule.label}` }]
+        : [],
+    );
+    const configuredOptions = this.#ipgPressureEntries().flatMap((entry) => {
+      if (entry.ipgSensorId === null || entry.micromoduleId === null) return [];
+      const sensorId = String(entry.ipgSensorId);
+      const micromoduleId = String(entry.micromoduleId);
+      const sensorLabel = sensorCatalog.find((item) => item.id === sensorId)?.label ?? `Sensor IPG #${sensorId}`;
+      const micromoduleLabel =
+        micromoduleCatalog.find((item) => item.id === micromoduleId)?.label ?? `Micromódulo #${micromoduleId}`;
+      return [{ value: `${sensorId}|${micromoduleId}`, label: `${sensorLabel} / ${micromoduleLabel}` }];
     });
-
-    if (fromAssigned.length > 0) return fromAssigned;
-    return this.#store.medidasPresionIpg().sensorIpgOptions;
+    return uniqueEquipmentSelectorOptions([
+      ...configuredOptions,
+      ...(assignedOptions.length > 0 ? assignedOptions : fallbackOptions),
+    ]);
   });
 
-  protected readonly micromoduloOptions = computed(() => {
-    const { serie, disparo } = this.selectorFormModel();
-    const assigned = this.#initialIpgEquipments().filter(
-      (s) =>
-        s.categoryId === EquipmentTypeEnum.MICROMODULE &&
-        (!s.seriesIds?.length || Boolean(serie && s.seriesIds.includes(serie))) &&
-        (!s.shotIds?.length || Boolean(disparo && s.shotIds.includes(disparo))),
-    );
-
-    const catalogItems = this.#itemsByCategory()[EquipmentTypeEnum.MICROMODULE] ?? [];
-    const fromAssigned = assigned.map((sel) => {
-      const found = catalogItems.find((item) => item.id === String(sel.equipmentItemId));
-      return {
-        value: String(sel.equipmentItemId),
-        label: found?.label ?? `Micromódulo #${sel.equipmentItemId}`,
-      };
-    });
-
-    if (fromAssigned.length > 0) return fromAssigned;
-    return this.#store.medidasPresionIpg().micromoduloOptions;
+  protected readonly activePairValue = computed(() => {
+    const { sensorIpg, micromodulo } = this.dataFormModel();
+    return sensorIpg && micromodulo ? `${sensorIpg}|${micromodulo}` : null;
   });
 
   // ── Form Models ────────────────────────────────────────────────────────────
@@ -313,6 +312,7 @@ export class IpgPressureMeasurements extends BaseFormWidgetComponent {
 
   // ── Dirty tracking ─────────────────────────────────────────────────────────
   readonly #dirtyTracker = createDirtyTracker(() => ({
+    ipgPressureEntries: this.#ipgPressureEntries(),
     sensorIpg: this.dataFormModel().sensorIpg,
     micromodulo: this.dataFormModel().micromodulo,
     pmax: this.dataFormModel().pmax,
@@ -374,12 +374,15 @@ export class IpgPressureMeasurements extends BaseFormWidgetComponent {
   }
 
   onSerieSelected(serie: string | null): void {
+    this.#syncActivePressureEntry();
     this.selectorFormModel.update((m) => ({ ...m, serie }));
-    this.#setSelection(serie, this.disparoOptions()?.[0]?.value ?? null);
+    this.#setSelection(serie, this.disparoOptions()?.[0]?.value ?? null, false);
   }
 
   onDisparoSelected(disparo: string | null): void {
+    this.#syncActivePressureEntry();
     this.selectorFormModel.update((m) => ({ ...m, disparo }));
+    this.#clearCurrentShotEntries();
     this.#store.updateMedidasPresionIpgSelector({ disparo });
     void this.#loadSelectedShotData();
   }
@@ -392,8 +395,10 @@ export class IpgPressureMeasurements extends BaseFormWidgetComponent {
     }
   }
 
-  #setSelection(serie: string | null, disparo: string | null): void {
+  #setSelection(serie: string | null, disparo: string | null, captureCurrent = true): void {
+    if (captureCurrent) this.#syncActivePressureEntry();
     this.selectorFormModel.update((m) => ({ ...m, serie, disparo }));
+    this.#clearCurrentShotEntries();
     this.#store.updateMedidasPresionIpgSelector({ serie, disparo });
     void this.#loadSelectedShotData();
   }
@@ -408,46 +413,55 @@ export class IpgPressureMeasurements extends BaseFormWidgetComponent {
     try {
       const response = await this.#shotIpgPressuresService.fetchShotIpgPressures(fireTrialId, serie, disparo);
       if (!ticket.isFresh(key)) return;
-
-      const item = response?.ipgPressuresData?.[0];
-      if (item) {
-        this.dataFormModel.set({
-          sensorIpg: item.ipgSensorId !== null && item.ipgSensorId !== undefined ? String(item.ipgSensorId) : null,
-          micromodulo:
-            item.micromoduleId !== null && item.micromoduleId !== undefined ? String(item.micromoduleId) : null,
-          pmax: item.maxPressure ?? null,
-          observaciones: item.observations ?? '',
-        });
-      } else {
-        this.dataFormModel.set({
-          sensorIpg: null,
-          micromodulo: null,
-          pmax: null,
-          observaciones: '',
-        });
-      }
-      this.#dirtyTracker.syncSnapshot();
+      const cached = this.#store.ipgPressureDrafts()[this.#ipgDraftKey(serie, disparo)];
+      this.#applyIpgPressureEntries(cached ?? response?.ipgPressuresData ?? []);
     } catch {
       if (ticket.isFresh(key)) {
-        this.dataFormModel.set({
-          sensorIpg: null,
-          micromodulo: null,
-          pmax: null,
-          observaciones: '',
-        });
-        this.#dirtyTracker.syncSnapshot();
+        const cached = this.#store.ipgPressureDrafts()[this.#ipgDraftKey(serie, disparo)];
+        this.#applyIpgPressureEntries(cached ?? []);
       }
     }
   }
 
+  onIpgPairSelected(value: string | null): void {
+    this.#syncActivePressureEntry();
+    const [sensorIpg, micromodulo] = value?.split('|') ?? [];
+    if (!sensorIpg || !micromodulo) return;
+    const entry = this.#ipgPressureEntries().find(
+      (candidate) => String(candidate.ipgSensorId) === sensorIpg && String(candidate.micromoduleId) === micromodulo,
+    );
+    this.dataFormModel.set({
+      sensorIpg,
+      micromodulo,
+      pmax: entry?.maxPressure ?? null,
+      observaciones: entry?.observations ?? '',
+    });
+    this.#store.updateMedidasPresionIpg({
+      sensorIpg,
+      micromodulo,
+      pmax: entry?.maxPressure ?? null,
+      observaciones: entry?.observations ?? null,
+    });
+  }
+
   resetForm(): void {
     const stored = this.#store.medidasPresionIpg();
-    this.dataFormModel.set({
-      sensorIpg: stored.sensorIpg,
-      micromodulo: stored.micromodulo,
-      pmax: stored.pmax,
-      observaciones: stored.observaciones ?? '',
-    });
+    const { serie, disparo } = this.selectorFormModel();
+    const cached = serie && disparo ? this.#store.ipgPressureDrafts()[this.#ipgDraftKey(serie, disparo)] : undefined;
+    const entries =
+      cached ??
+      (stored.sensorIpg && stored.micromodulo
+        ? [
+            {
+              ipgSensorId: Number(stored.sensorIpg),
+              micromoduleId: Number(stored.micromodulo),
+              maxPressure: stored.pmax,
+              maxPressureUnit: MeasureUnitEnum.BAR,
+              observations: stored.observaciones,
+            },
+          ]
+        : []);
+    this.#applyIpgPressureEntries(entries);
     this.#dirtyTracker.syncSnapshot();
   }
 
@@ -456,26 +470,82 @@ export class IpgPressureMeasurements extends BaseFormWidgetComponent {
     const fireTrialId = this.#store.fireTrialId();
     if (!fireTrialId || !serie || !disparo) return;
 
-    const { sensorIpg, micromodulo, pmax, observaciones } = this.dataFormModel();
+    this.#syncActivePressureEntry();
+    const ipgPressuresData = this.#ipgPressureEntries().filter(
+      (entry) => entry.ipgSensorId !== null && entry.micromoduleId !== null && entry.maxPressure !== null,
+    );
+    if (ipgPressuresData.length === 0) return;
     const request: ShotIpgPressuresRequest = {
-      ipgPressuresData: [
-        {
-          ipgSensorId: sensorIpg ? Number(sensorIpg) || null : null,
-          micromoduleId: micromodulo ? Number(micromodulo) || null : null,
-          maxPressure: pmax,
-          maxPressureUnit: MeasureUnitEnum.BAR,
-          observations: observaciones || null,
-        },
-      ],
+      ipgPressuresData,
     };
 
-    await this.#shotIpgPressuresService.updateShotIpgPressures(fireTrialId, serie, disparo, request);
+    const response = await this.#shotIpgPressuresService.updateShotIpgPressures(fireTrialId, serie, disparo, request);
+    this.#applyIpgPressureEntries(response?.ipgPressuresData ?? ipgPressuresData);
+  }
+
+  #applyIpgPressureEntries(entries: ShotIpgPressures[]): void {
+    const normalized = structuredClone(entries);
+    this.#ipgPressureEntries.set(normalized);
+    const current = this.dataFormModel();
+    const activeEntry =
+      normalized.find(
+        (entry) =>
+          String(entry.ipgSensorId) === current.sensorIpg && String(entry.micromoduleId) === current.micromodulo,
+      ) ?? normalized[0];
+    const sensorIpg =
+      activeEntry?.ipgSensorId === null || activeEntry?.ipgSensorId === undefined
+        ? null
+        : String(activeEntry.ipgSensorId);
+    const micromodulo =
+      activeEntry?.micromoduleId === null || activeEntry?.micromoduleId === undefined
+        ? null
+        : String(activeEntry.micromoduleId);
+    const pmax = activeEntry?.maxPressure ?? null;
+    const observaciones = activeEntry?.observations ?? '';
+    this.dataFormModel.set({ sensorIpg, micromodulo, pmax, observaciones });
     this.#store.updateMedidasPresionIpg({
       sensorIpg,
       micromodulo,
       pmax,
       observaciones: observaciones || null,
     });
+    const { serie, disparo } = this.selectorFormModel();
+    if (serie && disparo) this.#cacheIpgPressureDraft(serie, disparo, normalized);
     this.#dirtyTracker.syncSnapshot();
+  }
+
+  #clearCurrentShotEntries(): void {
+    this.#ipgPressureEntries.set([]);
+    this.dataFormModel.set({ sensorIpg: null, micromodulo: null, pmax: null, observaciones: '' });
+  }
+
+  #syncActivePressureEntry(): void {
+    const { sensorIpg, micromodulo, pmax, observaciones } = this.dataFormModel();
+    if (!sensorIpg || !micromodulo) return;
+    const sensorId = Number(sensorIpg);
+    const micromoduleId = Number(micromodulo);
+    if (!Number.isFinite(sensorId) || !Number.isFinite(micromoduleId)) return;
+    const updated: ShotIpgPressures = {
+      ipgSensorId: sensorId,
+      micromoduleId,
+      maxPressure: pmax,
+      maxPressureUnit: MeasureUnitEnum.BAR,
+      observations: observaciones || null,
+    };
+    const next = [...this.#ipgPressureEntries()];
+    const index = next.findIndex((entry) => entry.ipgSensorId === sensorId && entry.micromoduleId === micromoduleId);
+    if (index < 0) next.push(updated);
+    else next[index] = updated;
+    this.#ipgPressureEntries.set(next);
+    const { serie, disparo } = this.selectorFormModel();
+    if (serie && disparo) this.#cacheIpgPressureDraft(serie, disparo, next);
+  }
+
+  #cacheIpgPressureDraft(serie: string, disparo: string, entries: ShotIpgPressures[]): void {
+    this.#store.cacheIpgPressureDraft(this.#ipgDraftKey(serie, disparo), entries);
+  }
+
+  #ipgDraftKey(serie: string, disparo: string): string {
+    return JSON.stringify([serie, disparo]);
   }
 }

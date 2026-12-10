@@ -98,6 +98,40 @@ describe('ShootingConditionsService', () => {
       });
     });
 
+    it('should keep missing numeric values null and preserve explicit zero values', async () => {
+      const mockResponse = [
+        {
+          seriesId: 'series-1',
+          seriesName: 'Serie A',
+          shots: [{ shotId: 'shot-1', globalNumber: 1, distance: 0 }],
+        },
+      ];
+
+      service.getShootingConditions(MOCK_IDS.TRIAL, 'baseline');
+      TestBed.flushEffects();
+
+      expectHttpRequest(
+        `${MOCK_URLS.PLANNING}/fire-trials/${MOCK_IDS.TRIAL}/planning/conditions?revision=baseline`,
+        'GET',
+        mockResponse,
+      );
+
+      await vi.waitFor(() => {
+        expect(service.conditionsResource.value()?.series[0]?.shots[0]).toMatchObject({
+          distance: 0,
+          targetInclination: null,
+          orientation: null,
+          elevation: null,
+          angle: null,
+          range: null,
+          functioningHeight: null,
+          nominalSpeed: null,
+          powderWeight: null,
+          projectileWeight: null,
+        });
+      });
+    });
+
     it('should handle error when fetching shooting conditions', async () => {
       service.getShootingConditions(MOCK_IDS.TRIAL, 'baseline');
       TestBed.flushEffects();

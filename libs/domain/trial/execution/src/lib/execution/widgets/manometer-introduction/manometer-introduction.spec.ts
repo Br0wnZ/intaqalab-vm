@@ -194,6 +194,36 @@ describe('ManometerIntroduction', () => {
     expect(updateSpy).toHaveBeenCalledWith('trial-123', 'funcionamiento-1', 'disparo-1', expect.any(Object));
   });
 
+  it('saves all manometer records for the selected shot and keeps draft isolated by shot', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const service = TestBed.inject(ShotManometerPressuresService);
+    const updateSpy = vi.spyOn(service, 'updateShotManometerPressures').mockResolvedValue(mockManometerResponse);
+    store.setFireTrialId('trial-123');
+    store.setManometerPressures([
+      { pressureGaugeId: 'gauge-1', h1: 10 },
+      { pressureGaugeId: 'gauge-2', h1: 20 },
+    ]);
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-a', disparo: 'shot-a' });
+    fixture.componentInstance['dataFormModel'].set({
+      manometro: 'gauge-1',
+      crusher: 'crusher-1',
+      micrometroPalpador: 'probe-1',
+    });
+    fixture.componentInstance['h1Field'].set({ value: '15', unit: 'μm' });
+
+    await fixture.componentInstance.saveForm();
+
+    const payload = updateSpy.mock.calls[0]?.[3];
+    expect(payload).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ pressureGaugeId: 'gauge-1', h1: 15 }),
+        expect.objectContaining({ pressureGaugeId: 'gauge-2', h1: 20 }),
+      ]),
+    );
+    expect(store.manometerPressureDrafts()[JSON.stringify(['series-a', 'shot-a'])]).toEqual(payload);
+  });
+
   it('saveForm handles errors gracefully when executionService throws', async () => {
     const { fixture } = await renderWidget();
     const store = TestBed.inject(ExecutionStore);

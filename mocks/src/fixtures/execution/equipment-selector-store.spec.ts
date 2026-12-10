@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EquipmentMagnitudeTagEnum,
+  EquipmentTypeEnum,
   getEquipmentSelectorState,
   updateEquipmentSelectorState,
 } from './equipment-selector-store';
@@ -37,5 +38,23 @@ describe('Equipment selector store mock', () => {
     const initial = getEquipmentSelectorState(trialId);
     const updated = updateEquipmentSelectorState(trialId, initial);
     expect(updated).toHaveLength(initial.length);
+  });
+
+  it('persists munitionDenominationId for WEIGHT balance selections', () => {
+    const updated = updateEquipmentSelectorState(trialId, [
+      {
+        measurementGroup: EquipmentMagnitudeTagEnum.PESOS,
+        selections: [
+          {
+            equipmentItemId: 21031,
+            categoryId: EquipmentTypeEnum.BALANCE,
+            munitionDenominationId: 'denomination-01',
+          },
+        ],
+      },
+    ]);
+
+    expect(updated[0]?.selections[0]?.munitionDenominationId).toBe('denomination-01');
+    expect(getEquipmentSelectorState(trialId)[0]?.selections[0]?.munitionDenominationId).toBe('denomination-01');
   });
 });

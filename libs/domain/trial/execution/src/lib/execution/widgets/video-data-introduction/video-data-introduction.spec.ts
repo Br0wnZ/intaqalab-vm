@@ -78,6 +78,63 @@ describe('VideoDataIntroduction', () => {
     expect(fixture.componentInstance.formState().widgetId).toBe('test-video-data-introduction-widget');
   });
 
+  it('keeps unsaved AV measurements isolated per camera and sends selected draft', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const videoService = TestBed.inject(ShotVideoService);
+    const response = {
+      highSpeedVideoData: {
+        cameraId: 21051,
+        recorderId: 21073,
+        channel: 1,
+        measurements: [{ measureId: 'measure-1', observedResult: 'original' }],
+      },
+      conventionalVideoData: null,
+      observations: 'Common observation',
+    };
+    vi.spyOn(videoService, 'fetchShotVideoData').mockResolvedValue(response);
+    const updateSpy = vi.spyOn(videoService, 'updateShotVideoData').mockResolvedValue(response);
+
+    store.setFireTrialId('trial-123');
+    store.setOptimisticActiveShot('series-1', 'shot-1');
+    await vi.waitFor(() => expect(fixture.componentInstance['selectorModel']().resultadoObservado).toBe('original'));
+    expect(Object.values(store.videoEquipmentDrafts()).map((entry) => entry.draft.equipment)).toContain(
+      '21051|21073|01',
+    );
+    expect(
+      store.videoEquipmentDrafts()[JSON.stringify(['series-1', 'shot-1', 'AV', '21051|21073|01'])]?.draft
+        .resultadoObservado,
+    ).toBe('original');
+
+    fixture.componentInstance.onEquipmentSelected('21052|21073|02');
+    expect(fixture.componentInstance['selectorModel']().resultadoObservado).toBe('');
+    fixture.componentInstance.onMagnitudSelected('measure-1');
+    fixture.componentInstance.updateResultadoObservado('other camera result');
+
+    fixture.componentInstance.onEquipmentSelected('21051|21073|01');
+    expect(
+      store.videoEquipmentDrafts()[JSON.stringify(['series-1', 'shot-1', 'AV', '21051|21073|01'])]?.draft
+        .resultadoObservado,
+    ).toBe('original');
+    expect(fixture.componentInstance['selectorModel']().resultadoObservado).toBe('original');
+    fixture.componentInstance.onEquipmentSelected('21052|21073|02');
+    expect(fixture.componentInstance['selectorModel']().resultadoObservado).toBe('other camera result');
+
+    await fixture.componentInstance.saveForm();
+    expect(updateSpy).toHaveBeenCalledWith(
+      'trial-123',
+      'series-1',
+      'shot-1',
+      expect.objectContaining({
+        highSpeedVideoData: expect.objectContaining({
+          cameraId: 21052,
+          channel: 2,
+          measurements: [{ measureId: 'measure-1', observedResult: 'other camera result' }],
+        }),
+      }),
+    );
+  });
+
   it('saveForm persists selection to the store', async () => {
     const { fixture } = await renderWidget();
     const store = TestBed.inject(ExecutionStore);

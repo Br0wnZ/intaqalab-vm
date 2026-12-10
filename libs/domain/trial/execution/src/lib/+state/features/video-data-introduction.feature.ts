@@ -1,6 +1,19 @@
 import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
 
+import type { ShotVideoData } from '../../execution/models/shot-video-data.models';
 import type { CalibryCameraOption, CalibryEquipmentOption } from '../execution-state.models';
+
+export interface VideoEquipmentDraft {
+  tipoVideo: 'AV' | 'C';
+  equipment: string;
+  camera: string | null;
+  grabador: string | null;
+  canal: string | null;
+  magnitud: string | null;
+  resultadoObservado: string;
+  observaciones: string;
+  measurements: ShotVideoData['measurements'];
+}
 
 export interface VideoDataIntroductionState {
   /** Serie de disparo seleccionada */
@@ -41,9 +54,11 @@ export interface VideoDataIntroductionState {
 
 interface VideoDataIntroductionSlice {
   videoDataIntroduction: VideoDataIntroductionState;
+  videoEquipmentDrafts: Record<string, { draft: VideoEquipmentDraft; baseline: VideoEquipmentDraft | null }>;
 }
 
 const initialState: VideoDataIntroductionSlice = {
+  videoEquipmentDrafts: {},
   videoDataIntroduction: {
     serie: null,
     disparo: null,
@@ -83,6 +98,37 @@ export function withVideoDataIntroduction() {
       },
       resetVideoDataIntroduction() {
         patchState(store, initialState);
+      },
+      cacheVideoEquipmentDraft(key: string, remote: VideoEquipmentDraft): void {
+        patchState(store, (state) => {
+          const current = state.videoEquipmentDrafts[key];
+          if (current?.baseline !== null && current?.baseline !== undefined) return {};
+          return {
+            videoEquipmentDrafts: {
+              ...state.videoEquipmentDrafts,
+              [key]: { draft: current?.draft ?? structuredClone(remote), baseline: structuredClone(remote) },
+            },
+          };
+        });
+      },
+      updateVideoEquipmentDraft(key: string, draft: VideoEquipmentDraft): void {
+        patchState(store, (state) => ({
+          videoEquipmentDrafts: {
+            ...state.videoEquipmentDrafts,
+            [key]: {
+              draft: structuredClone(draft),
+              baseline: state.videoEquipmentDrafts[key]?.baseline ?? null,
+            },
+          },
+        }));
+      },
+      saveVideoEquipmentDraft(key: string, saved: VideoEquipmentDraft): void {
+        patchState(store, (state) => ({
+          videoEquipmentDrafts: {
+            ...state.videoEquipmentDrafts,
+            [key]: { draft: structuredClone(saved), baseline: structuredClone(saved) },
+          },
+        }));
       },
     })),
   );

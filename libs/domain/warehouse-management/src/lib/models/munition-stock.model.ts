@@ -5,7 +5,7 @@ import type { WarehouseMunitionCategoryType } from './munition-components.model'
 
 export interface MunitionIdentificationForm {
   munitionTypeId: string;
-  denominationId: string | DenominationModel;
+  denominationId: string;
   batch: string;
   quantity?: number | null;
 }

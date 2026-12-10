@@ -53,7 +53,11 @@ import { mapSelectedShotStatusClass, mapSelectedShotStatusLabel } from '../../..
             class="px-4 py-1.5 rounded-full border text-sm font-medium ml-1"
             [ngClass]="getStatusClass(executionData().status)"
           >
-            {{ executionData().status }}
+            @if (executionData().statusValue; as statusValue) {
+              {{ 'UTILS_TRIALS.TRIAL_STATUS.' + statusValue | translate }}
+            } @else {
+              {{ executionData().status }}
+            }
           </span>
         </div>
 

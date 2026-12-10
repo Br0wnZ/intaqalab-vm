@@ -68,7 +68,7 @@ export const PlanningModificationsStore = signalStore(
           return {
             ...c,
             requiresApproval: override.requiresApproval,
-            requestClient: override.requestClient,
+            requestedByClient: override.requestClient,
           };
         }
         return c;
@@ -191,8 +191,8 @@ export const PlanningModificationsStore = signalStore(
         if (draftChangesToApply.length > 0) {
           const applyItems: ApplyChangeItem[] = draftChangesToApply.map((c) => ({
             id: c.id,
-            requiresApproval: Boolean(c.requiresApproval && !c.requestClient),
-            requestClient: Boolean(c.requestClient && !c.requiresApproval),
+            requiresApproval: Boolean(c.requiresApproval && !c.requestedByClient),
+            requestedByClient: Boolean(c.requestedByClient && !c.requiresApproval),
           }));
 
           const appliedChanges = await store._service.applyChanges(
@@ -385,8 +385,8 @@ export const PlanningModificationsStore = signalStore(
           applyItems ??
           store.draftChanges().map((c) => ({
             id: c.id,
-            requiresApproval: Boolean(c.requiresApproval && !c.requestClient),
-            requestClient: Boolean(c.requestClient && !c.requiresApproval),
+            requiresApproval: Boolean(c.requiresApproval && !c.requestedByClient),
+            requestedByClient: Boolean(c.requestedByClient && !c.requiresApproval),
           }));
 
         const applied = await store._service.applyChanges(fireTrialId, { changes: itemsToApply }, store.centerId());

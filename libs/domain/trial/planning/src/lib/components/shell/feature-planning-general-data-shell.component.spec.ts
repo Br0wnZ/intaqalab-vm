@@ -22,6 +22,7 @@ interface SetupOptions {
   trial?: TrialCreateModifyForm;
   trialId?: string;
   executedShotIds?: ReadonlyArray<string>;
+  forcedReadonly?: boolean;
 }
 
 describe('FeaturePlanningGeneralDataShellComponent', () => {
@@ -55,6 +56,7 @@ describe('FeaturePlanningGeneralDataShellComponent', () => {
         ...(options.trial !== undefined ? { trial: options.trial } : {}),
         ...(options.trialId !== undefined ? { trialId: options.trialId } : {}),
         ...(options.executedShotIds !== undefined ? { executedShotIds: options.executedShotIds } : {}),
+        ...(options.forcedReadonly !== undefined ? { forcedReadonly: options.forcedReadonly } : {}),
       },
       providers: [
         provideHttpClient(),
@@ -210,20 +212,21 @@ describe('FeaturePlanningGeneralDataShellComponent', () => {
       expect(view.fixture.componentInstance.isReadonly()).toBe(false);
     });
 
-    it('should be readonly for Trial Engineer when trial status is not INTERRUPTED', async () => {
-      const { view } = await runSetup({
-        mode: 'execution-modification',
-        roles: [Role.INTAQALAB_TRIAL_ENGINEER],
-        storeOverrides: { fireTrial: { ...createTrial(), status: TrialStatus.IN_PROGRESS } },
-      });
-
-      expect(view.fixture.componentInstance.isReadonly()).toBe(true);
-    });
-
-    it('should be readonly for non-engineer roles even when trial status is INTERRUPTED', async () => {
+    it('should defer status and role checks to the parent dialog', async () => {
       const { view } = await runSetup({
         mode: 'execution-modification',
         roles: [Role.INTAQALAB_PLANNING_ANALYSIS_HEAD],
+        storeOverrides: { fireTrial: { ...createTrial(), status: TrialStatus.IN_PROGRESS } },
+      });
+
+      expect(view.fixture.componentInstance.isReadonly()).toBe(false);
+    });
+
+    it('should honor forcedReadonly from the parent dialog', async () => {
+      const { view } = await runSetup({
+        mode: 'execution-modification',
+        forcedReadonly: true,
+        roles: [Role.INTAQALAB_TRIAL_ENGINEER],
         storeOverrides: { fireTrial: { ...createTrial(), status: TrialStatus.INTERRUPTED } },
       });
 

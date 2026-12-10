@@ -76,7 +76,7 @@ describe('planning changes mapper', () => {
             newValue: 'New',
             status: 'DRAFT',
             requiresApproval: false,
-            requestClient: false,
+            requestedByClient: false,
             createdBy: 'user-1',
             createdAt: '2026-11-25T10:00:00Z',
             decidedBy: null,
@@ -85,6 +85,6 @@ describe('planning changes mapper', () => {
         ],
         [makeChange({ requiresApproval: true })],
       ),
-    ).toEqual({ changes: [{ id: 'remote-1', requiresApproval: true, requestClient: false }] });
+    ).toEqual({ changes: [{ id: 'remote-1', requiresApproval: true, requestedByClient: false }] });
   });
 });

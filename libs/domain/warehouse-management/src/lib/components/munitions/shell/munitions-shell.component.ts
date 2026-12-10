@@ -241,34 +241,6 @@ export class MunitionsShellComponent implements OnDestroy {
       });
     });
 
-    // effect(() => {
-    //   const multipleComponentsData = this.form.multipleComponentsData().value();
-
-    //   if (!multipleComponentsData.length) return;
-
-    //   multipleComponentsData.forEach((component, index) => {
-    //     const munitionTypeId = component.munitionTypeId;
-    //     console.log(munitionTypeId)
-    //     console.log(this.formModel().multipleComponentsData[index])
-
-    //   })
-
-    //   untracked(() => {
-    //     this.formModel.update((current) => {
-    //       return {
-    //         ...current,
-    //         denominationId: this.#defaultFormModel.denominationId,
-    //       };
-    //     });
-    //   });
-
-    //   // this.#denominationStore.search({
-    //   //   munitionTypeId,
-    //   //   pageSize: 500,
-    //   //   active: true,
-    //   // });
-    // });
-
     effect(() => {
       const munitionDumpId = this.form.location.munitionDumpId().value();
 

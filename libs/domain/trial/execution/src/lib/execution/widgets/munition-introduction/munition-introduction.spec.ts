@@ -1,14 +1,18 @@
 /* eslint-disable testing-library/no-node-access */
-
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import type { Provider } from '@angular/core';
 import { Service, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
+import { By } from '@angular/platform-browser';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { TrialsDataService } from '@intaqalab/data-access';
 import { PlanningConditionsService } from '@intaqalab/data-access-planning';
+import { TrialStatus } from '@intaqalab/models';
+import { patchState } from '@ngrx/signals';
+import { unprotected } from '@ngrx/signals/testing';
 import { provideTranslateService } from '@ngx-translate/core';
 import { render } from '@testing-library/angular';
 import { describe, expect, it, vi } from 'vitest';
@@ -143,7 +147,8 @@ describe('MunitionIntroduction', () => {
         ExecutionStore,
         ExecutionService,
         { provide: TrialsDataService, useClass: MockTrialsDataService },
-        ...customProviders, provideTranslateService(),
+        ...customProviders,
+        provideTranslateService(),
       ],
     });
 
@@ -163,6 +168,8 @@ describe('MunitionIntroduction', () => {
       { provide: WidgetStateService, useClass: WidgetStateService },
     ]);
     const widgetState = TestBed.inject(WidgetStateService);
+    TestBed.inject(ExecutionStore).setOptimisticActiveShot('serie-1', 'shot-1');
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'serie-1', disparo: 'shot-1' });
     const pesosTab = fixture.componentInstance.pesosTab();
     if (!pesosTab) throw new Error('Pesos tab not rendered');
 
@@ -286,6 +293,38 @@ describe('MunitionIntroduction', () => {
     expect(updateSpy).toHaveBeenCalledWith('trial-123', 'calentamiento', 'disparo-1', expect.any(Object));
   });
 
+  it('includes current weight data and UTC timestamp when no balance is selected', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const trial = store.fireTrial();
+    if (!trial) throw new Error('Trial fixture is missing');
+    patchState(unprotected(store), {
+      fireTrial: { ...trial, status: TrialStatus.PLANNED },
+      fireTrialId: 'trial-123',
+    });
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-1', disparo: 'shot-1' });
+
+    const pesos = fixture.componentInstance.pesosTab();
+    if (!pesos) throw new Error('Pesos tab not rendered');
+    pesos.weightFormModel.set({ componente: 'granada-01', balance: null });
+    pesos.weightField.set({ value: '42.5', unit: 'g' });
+    pesos.weighingDateTimeField.set('2026-08-21T10:35:01');
+
+    const update = vi
+      .spyOn(TestBed.inject(ShotMunitionService), 'updateShotMunition')
+      .mockResolvedValue({ munitionData: [] });
+    await fixture.componentInstance.saveForm();
+
+    const component = update.mock.calls[0]?.[3].components[0];
+    expect(component?.weightData).toEqual([
+      expect.objectContaining({
+        balanceId: null,
+        weight: 42.5,
+        weighingDateTime: new Date('2026-08-21T10:35:01').toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      }),
+    ]);
+  });
+
   it('saveForm handles errors gracefully when executionService throws', async () => {
     const { fixture } = await renderWidget();
     const store = TestBed.inject(ExecutionStore);
@@ -326,6 +365,101 @@ describe('MunitionIntroduction', () => {
     expect(identSpy).toHaveBeenCalled();
     expect(pesosSpy).toHaveBeenCalled();
     expect(acondSpy).toHaveBeenCalled();
+  });
+
+  it.each([TrialStatus.PLANNED, TrialStatus.IN_PROGRESS])(
+    'allows editing all tabs when trial is %s',
+    async (trialStatus) => {
+      const { fixture } = await renderWidget();
+      const store = TestBed.inject(ExecutionStore);
+      const trial = store.fireTrial();
+      if (!trial) throw new Error('Trial fixture is missing');
+      patchState(unprotected(store), {
+        fireTrial: { ...trial, status: trialStatus },
+        fireTrialId: 'trial-123',
+      });
+      TestBed.inject(ExecutionStateService).executionProgressResource.set({
+        series: [
+          {
+            seriesId: 'series-1',
+            shots: [{ shotId: 'shot-1', status: 'PENDING', updatedAt: '2026-10-05T10:00:00Z' }],
+          },
+        ],
+      });
+      store.loadMunitionIntroductionRemoteResponse(mockMunitionResponse, 'granada-01');
+      fixture.componentInstance['selectorFormModel'].set({ serie: 'series-1', disparo: 'shot-1' });
+      fixture.detectChanges();
+      const ident = fixture.componentInstance.identTab();
+      const pesos = fixture.componentInstance.pesosTab();
+      const acond = fixture.componentInstance.acondTab();
+      if (!ident || !pesos || !acond) throw new Error('Munition tabs are missing');
+      const stored = store.munitionIntroduction();
+      ident.applyData(stored.identificacion);
+      pesos.applyData(stored.weight);
+      acond.applyData(stored.acondicionamiento);
+      ident.observacionesField.set('Prepared identification');
+      pesos.weightField.set({ value: '999', unit: 'g' });
+      acond.observacionesField.set('Prepared conditioning');
+      const saveWeights = vi.spyOn(pesos, 'save');
+      const saveConditioning = vi.spyOn(acond, 'save');
+      const update = vi
+        .spyOn(TestBed.inject(ShotMunitionService), 'updateShotMunition')
+        .mockResolvedValue(mockMunitionResponse);
+      expect(fixture.componentInstance['shotLock'].readOnly()).toBe(false);
+      expect(fixture.debugElement.query(By.css('inta-munition-identificacion-tab')).nativeElement).not.toHaveAttribute(
+        'inert',
+      );
+      expect(fixture.debugElement.query(By.css('inta-munition-pesos-tab')).nativeElement).not.toHaveAttribute('inert');
+      expect(
+        fixture.debugElement.query(By.css('inta-munition-acondicionamiento-tab')).nativeElement,
+      ).not.toHaveAttribute('inert');
+
+      // Saving includes edits from every tab, independently of visible tab.
+      fixture.componentInstance['activeTab'].set('pesos');
+      await fixture.componentInstance.saveForm();
+      expect(update).toHaveBeenCalledOnce();
+      const component = update.mock.calls[0]?.[3].components[0];
+      expect(component?.identificationData?.observations).toBe('Prepared identification');
+      expect(component?.weightData?.[0]?.weight).toBe(999);
+      expect(component?.conditioningData?.chamberEntryDateTime).toBe('2026-08-21T08:00');
+      expect(component?.conditioningData?.observations).toBe('Prepared conditioning');
+      expect(saveWeights).toHaveBeenCalledOnce();
+      expect(saveConditioning).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('locks all tabs and prevents saving when selected shot is FIRED', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const trial = store.fireTrial();
+    if (!trial) throw new Error('Trial fixture is missing');
+    patchState(unprotected(store), {
+      fireTrial: { ...trial, status: TrialStatus.IN_PROGRESS },
+      fireTrialId: 'trial-123',
+    });
+    TestBed.inject(ExecutionStateService).executionProgressResource.set({
+      series: [
+        {
+          seriesId: 'series-1',
+          shots: [{ shotId: 'shot-1', status: 'FIRED', updatedAt: '2026-10-05T10:00:00Z' }],
+        },
+      ],
+    });
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-1', disparo: 'shot-1' });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance['shotLock'].readOnly()).toBe(true);
+    for (const selector of [
+      'inta-munition-identificacion-tab',
+      'inta-munition-pesos-tab',
+      'inta-munition-acondicionamiento-tab',
+    ]) {
+      expect(fixture.debugElement.query(By.css(selector)).nativeElement).toHaveAttribute('inert');
+    }
+
+    const update = vi.spyOn(TestBed.inject(ShotMunitionService), 'updateShotMunition');
+    await fixture.componentInstance.saveForm();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('resetForm delegates to child tabs', async () => {
@@ -446,7 +580,7 @@ describe('MunitionIntroduction', () => {
     expect(fixture.componentInstance['selectorFormModel']().disparo).toBe(store.activeShotId());
   });
 
-  it('switches component and resets balance and unsaved edits', async () => {
+  it('keeps unsaved component and balance drafts when switching components', async () => {
     const { fixture } = await renderWidget();
     const execService = TestBed.inject(ShotMunitionService);
     const store = TestBed.inject(ExecutionStore);
@@ -483,10 +617,55 @@ describe('MunitionIntroduction', () => {
     expect(fixture.componentInstance.pesosTab()?.weightField()?.value).toBe('520');
     expect(fixture.componentInstance.pesosTab()?.isDirty()).toBe(false);
 
-    // 5. User switches back to granada-01 without saving -> unsaved edits (999) are discarded
+    // 5. User switches back to granada-01 without saving -> in-memory edit remains available.
     fixture.componentInstance.onComponentChange('granada-01');
-    expect(fixture.componentInstance.pesosTab()?.weightField()?.value).toBe('43.5');
-    expect(fixture.componentInstance.pesosTab()?.isDirty()).toBe(false);
+    expect(fixture.componentInstance.pesosTab()?.weightField()?.value).toBe('999');
+    expect(fixture.componentInstance.formState().dirty).toBe(true);
+  });
+
+  it('sends all component drafts in the supported munition array request', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const service = TestBed.inject(ShotMunitionService);
+    const response: ShotMunitionResponse = {
+      munitionData: [
+        { componentId: 'component-a', identificationData: { batch: 'A' }, weightData: [], conditioningData: null },
+        { componentId: 'component-b', identificationData: { batch: 'B' }, weightData: [], conditioningData: null },
+      ],
+    };
+    const updateSpy = vi.spyOn(service, 'updateShotMunition').mockResolvedValue(response);
+    store.setFireTrialId('trial-123');
+    store.setOptimisticActiveShot('series-1', 'shot-1');
+    store.updateMunitionIntroductionSelector({ serie: 'series-1', disparo: 'shot-1' });
+    store.loadMunitionIntroductionRemoteResponse(response, 'component-a');
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-1', disparo: 'shot-1' });
+    fixture.detectChanges();
+
+    const identificationTab = fixture.componentInstance.identTab();
+    if (!identificationTab) throw new Error('Identification tab is missing');
+    identificationTab.observacionesField.set('Draft A');
+    fixture.componentInstance.onComponentChange('component-b');
+    const componentBTab = fixture.componentInstance.identTab();
+    if (!componentBTab) throw new Error('Identification tab is missing after switching component');
+    componentBTab.observacionesField.set('Draft B');
+    fixture.componentInstance.onComponentChange('component-a');
+    expect(fixture.componentInstance.identTab()?.observacionesField()).toBe('Draft A');
+
+    await fixture.componentInstance.saveForm();
+
+    const payload = updateSpy.mock.calls[0]?.[3];
+    expect(payload?.components).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          componentId: 'component-a',
+          identificationData: expect.objectContaining({ observations: 'Draft A' }),
+        }),
+        expect.objectContaining({
+          componentId: 'component-b',
+          identificationData: expect.objectContaining({ observations: 'Draft B' }),
+        }),
+      ]),
+    );
   });
 
   it('keeps balance options empty across components when no balance equipment is selected', async () => {
@@ -562,7 +741,7 @@ describe('MunitionIntroduction', () => {
     expect(fixture.componentInstance.formState().touched).toBe(false);
   });
 
-  it('keeps edits in memory across balance switches but resets and clears dirty and touched on component change', async () => {
+  it('keeps component drafts dirty across balance and component switches', async () => {
     const { fixture } = await renderWidget();
     const execService = TestBed.inject(ShotMunitionService);
     const store = TestBed.inject(ExecutionStore);
@@ -599,14 +778,14 @@ describe('MunitionIntroduction', () => {
     pesosTab.onBalanceChange('bal-01');
     expect(pesosTab.weightField()?.value).toBe('99');
 
-    // 5. Change component to espoleta-01: resets all in-memory edits, marks form clean
+    // 5. Change component to espoleta-01: show its data without discarding granada draft.
     fixture.componentInstance.onComponentChange('espoleta-01');
 
     expect(store.munitionIntroduction().selectedComponentId).toBe('espoleta-01');
     expect(pesosTab.weightFormModel().balance).toBe('bal-01');
     expect(pesosTab.weightField()?.value).toBe('520');
     expect(pesosTab.isDirty()).toBe(false);
-    expect(fixture.componentInstance.formState().dirty).toBe(false);
+    expect(fixture.componentInstance.formState().dirty).toBe(true);
     expect(fixture.componentInstance.formState().touched).toBe(false);
   });
 

@@ -28,7 +28,8 @@ describe('AcousticLevelIntroduction', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: WidgetStateService, useValue: mockWidgetStateService },
-        ExecutionStore, provideTranslateService(),
+        ExecutionStore,
+        provideTranslateService(),
       ],
     });
 
@@ -118,5 +119,31 @@ describe('AcousticLevelIntroduction', () => {
 
     fixture.componentInstance.onObservacionesInput(event);
     expect(fixture.componentInstance['observacionesField']()).toBe('New observation');
+  });
+
+  it('keeps unsaved acoustic values per sound-level meter and sends selected draft', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const service = TestBed.inject(ShotAcousticLevelService);
+    vi.spyOn(service, 'fetchShotAcousticLevel').mockResolvedValue({
+      acousticLevelData: { soundLevelMeterId: '501', soundLevelMeterMuzzleDistance: 3.2 },
+    });
+    store.setFireTrialId('trial-123');
+    store.setOptimisticActiveShot('series-1', 'shot-1');
+    fixture.componentInstance.onSerieSelected('series-1');
+    fixture.componentInstance.onDisparoSelected('shot-1');
+    await vi.waitFor(() =>
+      expect(fixture.componentInstance['distanciaBocaField']()).toEqual({ value: '3.2', unit: 'm' }),
+    );
+
+    fixture.componentInstance.onEquipmentSelected('502');
+    expect(fixture.componentInstance['distanciaBocaField']()).toBeNull();
+    fixture.componentInstance.onDistanceChange({ value: '9', unit: 'm' });
+    fixture.componentInstance.onEquipmentSelected('501');
+    expect(fixture.componentInstance['distanciaBocaField']()).toEqual({ value: '3.2', unit: 'm' });
+    fixture.componentInstance.onEquipmentSelected('502');
+    expect(fixture.componentInstance['distanciaBocaField']()).toEqual({ value: '9', unit: 'm' });
+
+    expect(fixture.componentInstance.formState().dirty).toBe(true);
   });
 });

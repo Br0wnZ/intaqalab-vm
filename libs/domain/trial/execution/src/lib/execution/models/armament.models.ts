@@ -17,6 +17,7 @@ export interface ArmamentEquipmentItem {
 
 export interface LoadEquipmentByTypeParams {
   itemType: 'WEAPON' | 'MORTAR' | 'TUBE';
+  denominationId?: number;
 }
 
 export interface ShotArmamentRequest {

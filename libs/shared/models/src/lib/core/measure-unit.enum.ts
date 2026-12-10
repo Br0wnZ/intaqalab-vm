@@ -14,7 +14,7 @@ export enum MeasureUnitEnum {
   G = 'G',
   KG = 'KG',
   DEGREES = 'DEGREES',
-  MILS = '°°',
+  MILS = 'MILS',
   RAD = 'RAD',
   UM = 'UM',
   MM = 'MM',

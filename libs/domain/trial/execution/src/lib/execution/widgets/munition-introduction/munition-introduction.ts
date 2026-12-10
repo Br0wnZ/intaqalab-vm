@@ -24,6 +24,7 @@ import {
   PlanningFuseWorkingModesService,
   injectTrialShots,
 } from '@intaqalab/data-access-planning';
+import { MEASURE_UNIT_LABELS, WeightUnitEnum } from '@intaqalab/models';
 import { IntaIconComponent } from '@intaqalab/ui';
 import { TranslatePipe } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
@@ -33,6 +34,7 @@ import { ShotMunitionService, injectShotMunitionComponents } from '../../../data
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import type { ShotMunitionResponse } from '../../models';
 import type { WidgetFormState } from '../../models/execution-grid.models';
+import type { ShotMunitionComponentRequest, ShotMunitionComponentResponse } from '../../models/shot-munition.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { FormTouchDirective } from '../directives/form-touch.directive';
@@ -143,7 +145,13 @@ export interface AcondFormModel {
 
         <!-- Aplicar configuración masiva -->
         @if (activeTab() === 'acondicionamiento') {
-          <button mat-flat-button color="primary" type="button" (click)="applyMassiveConfig()">
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            [disabled]="shotLock.readOnly()"
+            (click)="applyMassiveConfig()"
+          >
             {{ 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.MASSIVE_CONFIG_BTN' | translate }}
           </button>
         }
@@ -200,13 +208,9 @@ export interface AcondFormModel {
 
       <!-- ── Tab bodies ───────────────────────────────────────────────────── -->
       <!-- Se utiliza [class.hidden] en lugar de @switch para preservar el estado interno de las tabs -->
-      <div
-        intaFormTouch
-        class="flex-1 min-h-0 mt-8 gap-8"
-        [intaReadonlyContent]="shotLock.readOnly()"
-        #touch="intaFormTouch"
-      >
+      <div intaFormTouch class="flex-1 min-h-0 mt-8 gap-8" #touch="intaFormTouch">
         <inta-munition-identificacion-tab
+          [intaReadonlyContent]="shotLock.readOnly()"
           [class.hidden]="activeTab() !== 'identificacion'"
           [componenteOptions]="componenteOptions()"
           [hasShotSelection]="!!selectorFormModel().serie && !!selectorFormModel().disparo"
@@ -217,12 +221,15 @@ export interface AcondFormModel {
           (denominationChange)="onDenominationSelected()"
         />
         <inta-munition-pesos-tab
+          [intaReadonlyContent]="shotLock.readOnly()"
           [class.hidden]="activeTab() !== 'pesos'"
-          [componenteOptions]="componenteOptions()"
+          [componenteOptions]="pesoComponenteOptions()"
+          [plannedWeight]="plannedPowderWeight()"
           (componentChange)="onComponentChange($event)"
           (balanceChange)="onBalanceChange()"
         />
         <inta-munition-acondicionamiento-tab
+          [intaReadonlyContent]="shotLock.readOnly()"
           [class.hidden]="activeTab() !== 'acondicionamiento'"
           [plannedComponenteOptions]="componenteOptions()"
           (componentChange)="onComponentChange($event)"
@@ -251,6 +258,13 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
     fireTrialId: computed(() => this.#store.fireTrialId()),
   });
   protected readonly componenteOptions = this.#shotComponentsHandle.components;
+  protected readonly pesoComponenteOptions = computed(() =>
+    this.#shotComponentsHandle.components().map(({ value, label, category, planned }) => ({
+      value,
+      label: planned.denominationName ?? label,
+      category,
+    })),
+  );
   protected readonly modoFuncionamientoOptions = computed(() => {
     const resource = this.#fuseWorkingModesService.fuseWorkingModesResource;
     if (!resource.hasValue()) return [];
@@ -266,6 +280,13 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
       if (shot) return shot;
     }
     return null;
+  });
+
+  protected readonly plannedPowderWeight = computed<InputFieldValue>(() => {
+    const weight = this.currentShotConditions()?.powderWeight;
+    if (weight === null || weight === undefined) return null;
+    const unit = this.#conditionsService?.conditionsResource.value()?.units?.powderWeight ?? WeightUnitEnum.G;
+    return { value: String(weight), unit: MEASURE_UNIT_LABELS[unit] };
   });
 
   // ── UI state (local) ───────────────────────────────────────────────────────
@@ -354,26 +375,32 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
     disparo: this.#store.munitionIntroduction().disparo,
   });
   protected readonly selectorForm = form(this.selectorFormModel);
-  protected readonly shotLock = injectShotFormLock(() => ({
-    serie: this.selectorFormModel().serie,
-    disparo: this.selectorFormModel().disparo,
-  }));
+  protected readonly shotLock = injectShotFormLock({
+    selectedSerieId: () => this.selectorFormModel().serie,
+    selectedShotId: () => this.selectorFormModel().disparo,
+    allowUnfiredShots: true,
+  });
 
   // ── Dirty tracking: los selectores serie/disparo son de consulta y NO
   //    participan del estado dirty. Solo cuentan las tabs de datos. ──────────
-  protected readonly isDirty = computed(
-    () =>
-      (this.identTab()?.isDirty() ?? false) ||
-      (this.pesosTab()?.isDirty() ?? false) ||
-      (this.acondTab()?.isDirty() ?? false),
-  );
+  protected readonly isDirty = computed(() => {
+    const { serie, disparo } = this.selectorFormModel();
+    const dirtyComponentIds =
+      serie && disparo
+        ? (this.#store.munitionIntroductionDirtyComponentsByShot()[JSON.stringify([serie, disparo])] ?? {})
+        : {};
+    return (
+      Object.keys(dirtyComponentIds).length > 0 ||
+      (!this.shotLock.readOnly() && (this.identTab()?.isDirty() ?? false)) ||
+      (!this.shotLock.readOnly() && ((this.pesosTab()?.isDirty() ?? false) || (this.acondTab()?.isDirty() ?? false)))
+    );
+  });
 
   protected readonly isValid = computed(() => {
     return (
       this.selectorForm().valid() &&
-      (this.identTab()?.isValid() ?? true) &&
-      (this.pesosTab()?.isValid() ?? true) &&
-      (this.acondTab()?.isValid() ?? true)
+      (this.shotLock.readOnly() || (this.identTab()?.isValid() ?? true)) &&
+      (this.shotLock.readOnly() || ((this.pesosTab()?.isValid() ?? true) && (this.acondTab()?.isValid() ?? true)))
     );
   });
 
@@ -442,6 +469,14 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
 
   #patchPlanningIdentificationForComponent(componentId: string | null): void {
     if (!componentId) return;
+    const currentState = this.#store.munitionIntroduction();
+    const dirtyForShot =
+      currentState.serie && currentState.disparo
+        ? (this.#store.munitionIntroductionDirtyComponentsByShot()[
+            JSON.stringify([currentState.serie, currentState.disparo])
+          ] ?? {})
+        : {};
+    const hadUnsavedDraft = dirtyForShot[componentId] === true;
 
     const comp = this.#shotComponentsHandle.findComponent(componentId);
     const planned = comp?.planned;
@@ -471,9 +506,11 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
     };
     this.#store.updateMunitionIntroductionIdentification(patched);
     this.identTab()?.applyData(patched);
+    if (!hadUnsavedDraft) this.#store.acceptCurrentMunitionComponentDraftAsBaseline();
   }
 
   onSerieSelected(serie: string | null): void {
+    this.#captureActiveComponentDraft();
     const disparo = this.#buildDisparoOptions(serie)[0]?.value ?? null;
     this.selectorFormModel.set({ serie, disparo });
     this.#syncSelectionToStore(serie, disparo);
@@ -481,6 +518,7 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
   }
 
   onDisparoSelected(disparo: string | null): void {
+    this.#captureActiveComponentDraft();
     const current = this.selectorFormModel();
     this.selectorFormModel.set({ ...current, disparo });
     this.#syncSelectionToStore(current.serie, disparo);
@@ -488,6 +526,7 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
   }
 
   async applyMassiveConfig(): Promise<void> {
+    if (this.shotLock.readOnly()) return;
     const stored = this.#store.munitionIntroduction();
     const fireTrialId = this.#store.fireTrialId();
     if (!fireTrialId) return;
@@ -538,6 +577,7 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
   }
 
   setCurrentShot(): void {
+    this.#captureActiveComponentDraft();
     const serie = this.#store.activeSerieId() ?? this.selectorFormModel().serie;
     const disparo = this.#store.activeShotId() ?? this.selectorFormModel().disparo;
 
@@ -545,6 +585,7 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
   }
 
   #setSelection(serie: string | null, disparo: string | null): void {
+    this.#captureActiveComponentDraft();
     this.selectorFormModel.set({
       serie,
       disparo,
@@ -554,6 +595,9 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
   }
 
   onComponentChange(componentId: string): void {
+    if (this.#store.munitionIntroduction().selectedComponentId !== componentId) {
+      this.#captureActiveComponentDraft();
+    }
     this.#store.selectMunitionComponent(componentId);
     this.#patchPlanningIdentificationForComponent(componentId);
 
@@ -575,7 +619,11 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
   }
 
   resetForm(): void {
-    const stored = this.#store.munitionIntroduction();
+    let stored = this.#store.munitionIntroduction();
+    if (stored.remoteMunitionResponse) {
+      this.#store.loadMunitionIntroductionRemoteResponse(stored.remoteMunitionResponse, stored.selectedComponentId);
+      stored = this.#store.munitionIntroduction();
+    }
     this.selectorFormModel.set({ serie: stored.serie, disparo: stored.disparo });
 
     if (stored.selectedComponentId) {
@@ -590,9 +638,7 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
   }
 
   async saveForm(): Promise<void> {
-    if (this.shotLock.readOnly()) {
-      return;
-    }
+    if (this.shotLock.readOnly()) return;
     const { serie, disparo } = this.selectorFormModel();
     const fireTrialId = this.#store.fireTrialId();
 
@@ -601,6 +647,8 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
     if (fireTrialId && serie && disparo) {
       const identUpdates = this.identTab()?.getFormUpdates() ?? this.#store.munitionIntroduction().identificacion;
       const acondUpdates = this.acondTab()?.getFormUpdates() ?? this.#store.munitionIntroduction().acondicionamiento;
+      this.#store.updateMunitionIntroductionIdentification(identUpdates);
+      this.#store.updateMunitionIntroductionAcondicionamiento(acondUpdates);
 
       // Persist current balance edits from the tab before building the payload
       const currentWeightUpdates = this.pesosTab()?.getFormUpdates();
@@ -609,23 +657,58 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
       }
 
       // Collect all in-memory weight data across all balances
-      const weightDataByBalance = this.#store.munitionIntroduction().weightDataByBalance;
-
+      const currentState = this.#store.munitionIntroduction();
       const componentId =
-        this.#store.munitionIntroduction().selectedComponentId ??
+        currentState.selectedComponentId ??
         identUpdates.componente ??
-        this.#store.munitionIntroduction().weight.componente ??
+        currentState.weight.componente ??
         this.componenteOptions()[0]?.value ??
         'granada-01';
+      const weightDataByBalance = { ...currentState.weightDataByBalance };
+      const hasUnassignedWeightData = [
+        currentWeightUpdates?.weight,
+        currentWeightUpdates?.weightAdded,
+        currentWeightUpdates?.weightRemoved,
+        currentWeightUpdates?.weighingDateTime,
+        currentWeightUpdates?.observations,
+      ].some((value) => value !== null && value !== undefined && value !== '');
+      if (currentWeightUpdates && (currentWeightUpdates.balance || hasUnassignedWeightData)) {
+        const balance = currentWeightUpdates.balance ?? null;
+        const balanceKey = balance ?? '__unassigned__';
+        const existingWeight = balance ? (weightDataByBalance[balance] ?? currentState.weight) : currentState.weight;
+        weightDataByBalance[balanceKey] = {
+          ...existingWeight,
+          ...currentWeightUpdates,
+          componente: currentWeightUpdates.componente ?? componentId,
+          balance,
+        };
+      }
 
-      const existingComponents = this.#store.munitionIntroduction().remoteMunitionResponse?.munitionData ?? [];
+      const existingComponents = currentState.remoteMunitionResponse?.munitionData ?? [];
+      const shotDraftsKey = JSON.stringify([serie, disparo]);
+      const componentRequests = new Map<string, ShotMunitionComponentRequest | ShotMunitionComponentResponse>(
+        existingComponents.map((component) => [component.componentId, component]),
+      );
+      for (const [draftComponentId, draft] of Object.entries(
+        this.#store.munitionIntroductionDraftsByShot()[shotDraftsKey] ?? {},
+      )) {
+        if (this.shotLock.readOnly() && draftComponentId === componentId) continue;
+        const mappedDraft = mapMunitionStateToRequest({
+          componentId: draftComponentId,
+          identificacion: draft.draft.identificacion,
+          weightDataByBalance: draft.draft.weightDataByBalance,
+          acondicionamiento: draft.draft.acondicionamiento,
+        }).components[0];
+        if (mappedDraft) componentRequests.set(draftComponentId, mappedDraft);
+      }
 
       const payload = mapMunitionStateToRequest({
         componentId,
         identificacion: identUpdates,
         weightDataByBalance,
         acondicionamiento: acondUpdates,
-        existingComponents,
+        existingComponents: [...componentRequests.values()],
+        identificationOnly: this.shotLock.readOnly(),
       });
 
       try {
@@ -636,9 +719,11 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
           payload,
         );
         this.identTab()?.save();
-        this.pesosTab()?.save();
-        this.acondTab()?.save();
-        this.#store.loadMunitionIntroductionRemoteResponse(updatedResponse, componentId);
+        if (!this.shotLock.readOnly()) {
+          this.pesosTab()?.save();
+          this.acondTab()?.save();
+        }
+        this.#applyRemoteShotData(updatedResponse);
         this.shotLock.lock();
       } catch (error) {
         console.error('Failed to save shot munition', error);
@@ -646,10 +731,35 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
       }
     } else {
       this.identTab()?.save();
-      this.pesosTab()?.save();
-      this.acondTab()?.save();
+      if (!this.shotLock.readOnly()) {
+        this.pesosTab()?.save();
+        this.acondTab()?.save();
+      }
       this.shotLock.lock();
     }
+  }
+
+  #captureActiveComponentDraft(): void {
+    const state = this.#store.munitionIntroduction();
+    const hasEditableChanges =
+      (!this.shotLock.readOnly() && (this.identTab()?.isDirty() ?? false)) ||
+      (!this.shotLock.readOnly() && ((this.pesosTab()?.isDirty() ?? false) || (this.acondTab()?.isDirty() ?? false)));
+    if (state.serie && state.disparo && state.selectedComponentId && hasEditableChanges) {
+      this.#store.markMunitionIntroductionComponentDirty(state.serie, state.disparo, state.selectedComponentId);
+    }
+
+    if (!this.shotLock.readOnly()) {
+      const identification = this.identTab()?.getFormUpdates();
+      if (identification) this.#store.updateMunitionIntroductionIdentification(identification);
+    }
+
+    if (this.shotLock.readOnly()) return;
+    const weight = this.pesosTab()?.getFormUpdates();
+    if (weight?.balance) {
+      this.#store.updateMunitionIntroductionWeightByBalance(weight.balance, weight);
+    }
+    const conditioning = this.acondTab()?.getFormUpdates();
+    if (conditioning) this.#store.updateMunitionIntroductionAcondicionamiento(conditioning);
   }
 
   async #loadSelectedShotData(): Promise<void> {
@@ -667,7 +777,7 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
       if (!ticket.isFresh(selectionKey)) {
         return;
       }
-      this.#applyRemoteShotData(response);
+      this.#applyRemoteShotData(response, true);
     } catch {
       if (!ticket.isFresh(selectionKey)) {
         return;
@@ -683,9 +793,9 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
     });
   }
 
-  #applyRemoteShotData(response: ShotMunitionResponse): void {
+  #applyRemoteShotData(response: ShotMunitionResponse, preserveDrafts = false): void {
     const preferredComponent = this.#store.munitionIntroduction().selectedComponentId;
-    this.#store.loadMunitionIntroductionRemoteResponse(response, preferredComponent);
+    this.#store.loadMunitionIntroductionRemoteResponse(response, preferredComponent, preserveDrafts);
 
     const stored = this.#store.munitionIntroduction();
     const currentIdent = stored.identificacion;

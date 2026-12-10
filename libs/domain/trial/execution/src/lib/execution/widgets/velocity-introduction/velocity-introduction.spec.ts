@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-empty-function */
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { CadenceUnitEnum, MeasureUnitEnum, SpeedUnitEnum } from '@intaqalab/models';
 import { provideTranslateService } from '@ngx-translate/core';
@@ -10,7 +12,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ExecutionStore } from '../../../+state/execution.store';
 import { EquipmentSelectionService, ShotVelocitiesService } from '../../../data-access';
-import { EquipmentMeasurementGroupEnum, EquipmentTypeEnum, type ShotVelocitiesResponse } from '../../models';
+import {
+  EquipmentMeasurementGroupEnum,
+  EquipmentTypeEnum,
+  type ShotVelocitiesResponse,
+  type ShotVelocityItem,
+} from '../../models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { VelocityIntroduction } from './velocity-introduction';
 
@@ -57,6 +64,9 @@ describe('VelocityIntroduction', () => {
       { value: '5', label: 'SL520A_SN7200' },
     ],
   });
+  const velocityConfigurationsByShot = signal<Record<string, ShotVelocityItem[]>>({});
+  const velocityBaselineByShot = signal<Record<string, ShotVelocityItem[]>>({});
+  const velocityShotKey = (serie: string, disparo: string): string => JSON.stringify([serie, disparo]);
 
   const activeSerieId = signal<string | null>(ACTIVE_SERIE_ID);
   const activeShotId = signal<string | null>(ACTIVE_SHOT_ID);
@@ -108,6 +118,54 @@ describe('VelocityIntroduction', () => {
     updateVelocityIntroduction: (updates: Record<string, unknown>) => {
       velocityState.update((state) => ({ ...state, ...updates }));
     },
+    velocityIntroductionConfigurationsByShot: velocityConfigurationsByShot,
+    velocityIntroductionBaselineByShot: velocityBaselineByShot,
+    getVelocityIntroductionConfigurations: (serie: string, disparo: string) => {
+      const configurations = velocityConfigurationsByShot();
+      const key = velocityShotKey(serie, disparo);
+      return Object.hasOwn(configurations, key) ? (configurations[key] ?? []) : null;
+    },
+    cacheVelocityIntroductionConfigurations: (serie: string, disparo: string, items: ShotVelocityItem[]) => {
+      const key = velocityShotKey(serie, disparo);
+      if (!Object.hasOwn(velocityConfigurationsByShot(), key)) {
+        velocityConfigurationsByShot.update((current) => ({ ...current, [key]: structuredClone(items) }));
+      }
+      if (!Object.hasOwn(velocityBaselineByShot(), key)) {
+        velocityBaselineByShot.update((current) => ({ ...current, [key]: structuredClone(items) }));
+      }
+    },
+    setVelocityIntroductionConfigurations: (serie: string, disparo: string, items: ShotVelocityItem[]) => {
+      const key = velocityShotKey(serie, disparo);
+      velocityConfigurationsByShot.update((current) => ({ ...current, [key]: structuredClone(items) }));
+    },
+    setVelocityIntroductionSavedConfigurations: (serie: string, disparo: string, items: ShotVelocityItem[]) => {
+      const key = velocityShotKey(serie, disparo);
+      velocityConfigurationsByShot.update((current) => ({ ...current, [key]: structuredClone(items) }));
+      velocityBaselineByShot.update((current) => ({ ...current, [key]: structuredClone(items) }));
+    },
+    setVelocityIntroductionBaseline: (serie: string, disparo: string, items: ShotVelocityItem[]) => {
+      const key = velocityShotKey(serie, disparo);
+      velocityBaselineByShot.update((current) => ({ ...current, [key]: structuredClone(items) }));
+    },
+    upsertVelocityIntroductionConfiguration: (serie: string, disparo: string, item: ShotVelocityItem) => {
+      const key = velocityShotKey(serie, disparo);
+      velocityConfigurationsByShot.update((current) => {
+        const configurations = current[key] ?? [];
+        const index = configurations.findIndex(
+          (configuration) =>
+            configuration.radarDopplerId === item.radarDopplerId && configuration.antennaId === item.antennaId,
+        );
+        return {
+          ...current,
+          [key]:
+            index === -1
+              ? [...configurations, structuredClone(item)]
+              : configurations.map((configuration, currentIndex) =>
+                  currentIndex === index ? structuredClone(item) : configuration,
+                ),
+        };
+      });
+    },
   };
 
   const defaultRemoteResponse: ShotVelocitiesResponse = {
@@ -125,13 +183,28 @@ describe('VelocityIntroduction', () => {
         velocityLossUnit: SpeedUnitEnum.M_S,
         observations: 'Velocidad dentro del rango esperado',
       },
+      {
+        radarDopplerId: 2,
+        antennaId: 5,
+        initialVelocity: 851.2,
+        initialVelocityUnit: SpeedUnitEnum.M_S,
+        softwareUncertainty: 0.6,
+        softwareUncertaintyUnit: SpeedUnitEnum.M_S,
+        cadence: 598,
+        cadenceUnit: MeasureUnitEnum.SPM,
+        velocityLoss: 2.3,
+        velocityLossUnit: SpeedUnitEnum.M_S,
+        observations: 'Segunda configuración de equipo',
+      },
     ],
   };
 
   const mockExecutionService = {
     fetchShotVelocities: vi.fn().mockResolvedValue(defaultRemoteResponse),
     setShotVelocity: vi.fn(),
-    updateShotVelocity: vi.fn().mockResolvedValue(defaultRemoteResponse),
+    updateShotVelocity: vi.fn((_trialId: string, _seriesId: string, _shotId: string, velocities: ShotVelocityItem[]) =>
+      Promise.resolve({ velocities }),
+    ),
     loadEquipmentItemsByCategories: vi.fn().mockResolvedValue({}),
     equipmentSelectorResource: {
       hasValue: vi.fn(() => true),
@@ -147,6 +220,18 @@ describe('VelocityIntroduction', () => {
             },
             {
               equipmentItemId: 4,
+              categoryId: EquipmentTypeEnum.ANTENNA,
+              seriesIds: [ACTIVE_SERIE_ID],
+              shotIds: [ACTIVE_SHOT_ID],
+            },
+            {
+              equipmentItemId: 2,
+              categoryId: EquipmentTypeEnum.DOPPLER_RADAR,
+              seriesIds: [ACTIVE_SERIE_ID],
+              shotIds: [ACTIVE_SHOT_ID],
+            },
+            {
+              equipmentItemId: 5,
               categoryId: EquipmentTypeEnum.ANTENNA,
               seriesIds: [ACTIVE_SERIE_ID],
               shotIds: [ACTIVE_SHOT_ID],
@@ -215,6 +300,8 @@ describe('VelocityIntroduction', () => {
     activeShotId.set(ACTIVE_SHOT_ID);
     fireTrialId.set('trial-123');
     isTrialReadOnly.set(false);
+    velocityConfigurationsByShot.set({});
+    velocityBaselineByShot.set({});
   });
 
   const renderWidget = (widgetId = 'velocity-widget-1') =>
@@ -243,7 +330,8 @@ describe('VelocityIntroduction', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows only radar and antenna selected for initial velocity', async () => {
+  it('shows each configured radar and antenna pair for initial velocity', async () => {
+    mockExecutionService.fetchShotVelocities.mockResolvedValueOnce({ velocities: [] });
     mockExecutionService.loadEquipmentItemsByCategories.mockResolvedValue({
       [EquipmentTypeEnum.DOPPLER_RADAR]: [
         { id: '1', label: 'Selected radar' },
@@ -261,6 +349,31 @@ describe('VelocityIntroduction', () => {
 
     expect(fixture.componentInstance['radarAntenaOptions']()).toEqual([
       { value: '1|4', label: 'Selected radar / Selected antenna' },
+      { value: '2|5', label: 'Radar assigned to another shot / Antenna assigned to another shot' },
+    ]);
+  });
+
+  it('keeps all assigned radar and antenna pairs when only one pair is configured', async () => {
+    mockExecutionService.fetchShotVelocities.mockResolvedValueOnce({
+      velocities: defaultRemoteResponse.velocities.slice(0, 1),
+    });
+    mockExecutionService.loadEquipmentItemsByCategories.mockResolvedValue({
+      [EquipmentTypeEnum.DOPPLER_RADAR]: [
+        { id: '1', label: 'Selected radar' },
+        { id: '2', label: 'Second radar' },
+      ],
+      [EquipmentTypeEnum.ANTENNA]: [
+        { id: '4', label: 'Selected antenna' },
+        { id: '5', label: 'Second antenna' },
+      ],
+    });
+
+    const { fixture } = await renderWidget();
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance['radarAntenaOptions']()).toEqual([
+      { value: '1|4', label: 'Selected radar / Selected antenna' },
+      { value: '2|5', label: 'Second radar / Second antenna' },
     ]);
   });
 
@@ -344,6 +457,64 @@ describe('VelocityIntroduction', () => {
     expect(fixture.componentInstance['observacionesField']()).toBe('Velocidad dentro del rango esperado');
   });
 
+  it('shows radar and antenna pairs returned remotely even when equipment assignment omits them', async () => {
+    mockExecutionService.fetchShotVelocities.mockResolvedValueOnce({
+      velocities: [
+        {
+          radarDopplerId: 18970,
+          antennaId: 4712,
+          initialVelocity: 968,
+          initialVelocityUnit: SpeedUnitEnum.M_S,
+          softwareUncertainty: 0.23,
+          softwareUncertaintyUnit: SpeedUnitEnum.M_S,
+          cadence: 1,
+          cadenceUnit: CadenceUnitEnum.SPM,
+          velocityLoss: 0.333,
+          velocityLossUnit: SpeedUnitEnum.M_S,
+          observations: 'Técnico 2',
+        },
+        {
+          radarDopplerId: 10488,
+          antennaId: 4707,
+          initialVelocity: 969,
+          initialVelocityUnit: SpeedUnitEnum.M_S,
+          softwareUncertainty: 0.35,
+          softwareUncertaintyUnit: SpeedUnitEnum.M_S,
+          cadence: null,
+          cadenceUnit: CadenceUnitEnum.SPM,
+          velocityLoss: 0.9,
+          velocityLossUnit: SpeedUnitEnum.M_S,
+          observations: 'TECNICo 1',
+        },
+      ],
+    });
+    mockExecutionService.loadEquipmentItemsByCategories.mockResolvedValueOnce({
+      [EquipmentTypeEnum.DOPPLER_RADAR]: [
+        { id: '18970', label: 'Radar 18970' },
+        { id: '10488', label: 'Radar 10488' },
+      ],
+      [EquipmentTypeEnum.ANTENNA]: [
+        { id: '4712', label: 'Antenna 4712' },
+        { id: '4707', label: 'Antenna 4707' },
+      ],
+    });
+
+    const { fixture } = await renderWidget();
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance['dataFormModel']().radarAntena).toBe('18970|4712');
+    expect(fixture.componentInstance['radarAntenaOptions']()).toEqual([
+      { value: '18970|4712', label: 'Radar 18970 / Antenna 4712' },
+      { value: '10488|4707', label: 'Radar 10488 / Antenna 4707' },
+    ]);
+
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const matSelects = await loader.getAllHarnesses(MatSelectHarness);
+    const radarAntenaSelect = matSelects[2];
+    if (!radarAntenaSelect) throw new Error('Radar and antenna selector is missing');
+    expect(await radarAntenaSelect.getValueText()).toBe('Radar 18970 / Antenna 4712');
+  });
+
   it('allows editing software uncertainty for the active shot', async () => {
     const { fixture } = await renderWidget();
     await fixture.whenStable();
@@ -360,7 +531,7 @@ describe('VelocityIntroduction', () => {
     expect(softwareUncertaintyInput).toHaveProperty('readOnly', false);
   });
 
-  it('saveForm sends payload to executionService.setShotVelocity and updates snapshot', async () => {
+  it('saveForm sends every equipment configuration and updates the baseline', async () => {
     const { fixture } = await renderWidget();
     await fixture.whenStable();
 
@@ -380,8 +551,58 @@ describe('VelocityIntroduction', () => {
         softwareUncertaintyUnit: SpeedUnitEnum.KM_H,
         observations: 'Actualizado con éxito',
       }),
+      expect.objectContaining({ radarDopplerId: 2, antennaId: 5, initialVelocity: 851.2 }),
     ]);
     expect(fixture.componentInstance.formState().dirty).toBe(false);
+  });
+
+  it('keeps form data isolated while switching between equipment pairs', async () => {
+    const { fixture } = await renderWidget();
+    await fixture.whenStable();
+
+    fixture.componentInstance.onEquipmentSelected('2|5');
+    expect(fixture.componentInstance['velocidadField']()).toEqual({ value: '851.2', unit: MeasureUnitEnum.M_S });
+    fixture.componentInstance['velocidadField'].set({ value: '900', unit: MeasureUnitEnum.M_S });
+
+    fixture.componentInstance.onEquipmentSelected('1|4');
+    expect(fixture.componentInstance['velocidadField']()).toEqual({ value: '850.5', unit: MeasureUnitEnum.M_S });
+
+    fixture.componentInstance.onEquipmentSelected('2|5');
+    expect(fixture.componentInstance['velocidadField']()).toEqual({ value: '900', unit: MeasureUnitEnum.M_S });
+
+    await fixture.componentInstance.saveForm();
+
+    const payload = mockExecutionService.updateShotVelocity.mock.calls[0]?.[3];
+    expect(payload).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ radarDopplerId: 1, antennaId: 4, initialVelocity: 850.5 }),
+        expect.objectContaining({ radarDopplerId: 2, antennaId: 5, initialVelocity: 900 }),
+      ]),
+    );
+  });
+
+  it('creates a draft for another assigned equipment pair absent from GET data', async () => {
+    const [existingConfiguration] = defaultRemoteResponse.velocities;
+    if (!existingConfiguration) throw new Error('Expected initial velocity configuration');
+    mockExecutionService.fetchShotVelocities.mockResolvedValueOnce({ velocities: [existingConfiguration] });
+
+    const { fixture } = await renderWidget();
+    await fixture.whenStable();
+
+    fixture.componentInstance.onEquipmentSelected('2|5');
+    expect(fixture.componentInstance['dataFormModel']().radarAntena).toBe('2|5');
+    expect(fixture.componentInstance['velocidadField']()).toBeNull();
+    fixture.componentInstance['velocidadField'].set({ value: '900', unit: MeasureUnitEnum.M_S });
+
+    await fixture.componentInstance.saveForm();
+
+    const payload = mockExecutionService.updateShotVelocity.mock.calls[0]?.[3];
+    expect(payload).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ radarDopplerId: 1, antennaId: 4, initialVelocity: 850.5 }),
+        expect.objectContaining({ radarDopplerId: 2, antennaId: 5, initialVelocity: 900 }),
+      ]),
+    );
   });
 
   it('resetForm restores values from store', async () => {

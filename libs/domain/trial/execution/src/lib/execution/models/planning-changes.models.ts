@@ -1,9 +1,9 @@
 export type PlanningChangeResourceType =
-  'PLANNING_INFO' | 'SHOT_CONDITIONS' | 'MUNITION' | 'MUNITION_COMPONENT' | 'ARMAMENT';
+  'PLANNING_INFO' | 'SHOT_CONDITIONS' | 'MUNITION' | 'MUNITION_COMPONENT' | 'ARMAMENT' | 'SERIES_MEASURE';
 
 export type PlanningChangeStatus = 'DRAFT' | 'ACCEPTED' | 'PENDING' | 'REJECTED';
 
-export type PlanningChangeOperation = 'UPDATE';
+export type PlanningChangeOperation = 'UPDATE' | 'ADD' | 'DELETE';
 
 export type PlanningChangeSection =
   'general-data' | 'series-and-shots' | 'shooting-conditions' | 'munitions' | 'armament' | 'measures';
@@ -23,12 +23,14 @@ export interface PlanningDetectedChange {
   section: PlanningChangeSection;
   resourceType: PlanningChangeResourceType | null;
   resourceId: string | null;
+  seriesId?: string | null;
   field: string;
   parameter: string;
-  operation: PlanningChangeOperation | 'ADD' | 'REMOVE';
+  operation: 'UPDATE' | 'ADD' | 'REMOVE';
   action: 'Alta' | 'Baja' | 'Modificación';
   previousValue: PlanningChangeValue;
   newValue: PlanningChangeValue;
+  serializedNewValue?: string;
   affectedShots: ReadonlyArray<string>;
   persistable: boolean;
   status: PlanningChangeLocalStatus;
@@ -39,13 +41,14 @@ export interface PlanningDetectedChange {
   requestClient: boolean;
 }
 
-/** Create DTO from `planning-changes-openapi.json`. Values are wire strings or null. */
+/** Create DTO from `planning-api.json`. Values are wire strings or null. */
 export interface CreatePlanningChange {
   resourceType: PlanningChangeResourceType;
-  resourceId: string;
-  field: string;
+  resourceId?: string | null;
+  seriesId?: string | null;
+  field?: string | null;
   operation: PlanningChangeOperation;
-  oldValue: string | null;
+  oldValue?: string | null;
   newValue: string | null;
 }
 
@@ -59,13 +62,13 @@ export interface PlanningChange {
   resourceId: string;
   seriesId: string | null;
   shotId: string | null;
-  field: string;
+  field: string | null;
   operation: PlanningChangeOperation;
   oldValue: string | null;
   newValue: string | null;
   status: PlanningChangeStatus;
   requiresApproval: boolean;
-  requestClient: boolean;
+  requestedByClient: boolean;
   createdBy: string;
   createdAt: string;
   decidedBy: string | null;
@@ -80,7 +83,7 @@ export interface PlanningChangeRow extends PlanningChange {
 export interface ApplyPlanningChange {
   id: string;
   requiresApproval: boolean;
-  requestClient: boolean;
+  requestedByClient: boolean;
 }
 
 export interface ApplyPlanningChangesRequest {

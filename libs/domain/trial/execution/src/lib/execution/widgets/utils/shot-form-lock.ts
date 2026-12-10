@@ -15,6 +15,8 @@ export interface ShotFormLockOptions {
   selectedSerieId: () => string | null | undefined;
   selectedShotId: () => string | null | undefined;
   allowUnfiredShots?: boolean;
+  /** Allows setup data entry before execution starts; runtime and historical rules remain unchanged. */
+  allowBeforeExecution?: boolean;
 }
 
 export interface ShotFormLock {
@@ -57,6 +59,8 @@ export function injectShotFormLock(
           disparo: selectionOrOptions.selectedShotId(),
         });
   const allowUnfiredShots = typeof selectionOrOptions !== 'function' && selectionOrOptions.allowUnfiredShots === true;
+  const allowBeforeExecution =
+    typeof selectionOrOptions !== 'function' && selectionOrOptions.allowBeforeExecution === true;
 
   const store = inject(ExecutionStore, { optional: true });
   const widgetState = inject(WidgetStateService, { optional: true });
@@ -100,7 +104,7 @@ export function injectShotFormLock(
   const readOnly = computed(() => {
     const { serie, disparo } = getSelection();
     const capabilities = store?.executionCapabilities();
-    if (allowUnfiredShots) {
+    if (allowUnfiredShots || (allowBeforeExecution && store && !store.isExecutionStarted())) {
       return !serie || !disparo || selectedShotProgress()?.status === 'FIRED' || !capabilities?.canEditSetup;
     }
     if (!capabilities)
@@ -123,8 +127,8 @@ export function injectShotFormLock(
 
     return mapSelectedShotStatus(
       store.executionProgress(),
-      serie,
-      disparo,
+      serie ?? null,
+      disparo ?? null,
       store.activeSerieId(),
       store.activeShotId(),
       fallbackStatus,

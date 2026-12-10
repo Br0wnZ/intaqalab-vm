@@ -146,11 +146,11 @@ export function normalizePlanningMunitions(
 
       const munitionTypeRaw = configRec['munitionType'];
       const munitionTypeId =
-        readString(configRec['munitionTypeId']) ??
+        readStringOrNumber(configRec['munitionTypeId']) ??
         readNestedId(munitionTypeRaw) ??
-        (denomRec ? readString(denomRec['munitionTypeId']) : null);
+        (denomRec ? readStringOrNumber(denomRec['munitionTypeId']) : null);
 
-      const denomId = denomRec ? readNestedId(denomRec['id']) : readString(denomRaw);
+      const denomId = denomRec ? readNestedId(denomRec['id']) : readNestedId(denomRaw);
 
       const denomName = denomRec ? (readString(denomRec['name']) ?? denomId) : denomId;
 
@@ -218,7 +218,7 @@ export function normalizePlanningMunitions(
           readNestedId(typeIdRaw) ??
           readNestedId(componentTypeRaw) ??
           readNestedId(componentTypeIdRaw) ??
-          readString(compRec['munitionTypeId']);
+          readStringOrNumber(compRec['munitionTypeId']);
 
         if (!compTypeId) continue;
 

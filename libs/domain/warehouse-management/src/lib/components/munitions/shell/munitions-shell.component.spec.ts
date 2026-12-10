@@ -1,7 +1,5 @@
 /* eslint-disable testing-library/no-node-access */
-
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { signal } from '@angular/core';
 import { Router } from '@angular/router';
@@ -16,6 +14,8 @@ import userEvent from '@testing-library/user-event';
 import { DenominationsStore } from '../../../+state/denominations.store';
 import { MunitionComponentStore } from '../../../+state/munition-component.store';
 import { MunitionsDumpsStore } from '../../../+state/munition-dumps.store';
+import type { DenominationModel } from '../../../models/denominations.model';
+import { WarehouseMunitionCategory } from '../../../models/utils.model';
 import { MunitionsStockService } from '../../../services/munitions-stock.service';
 import { MunitionsShellComponent } from './munitions-shell.component';
 
@@ -50,7 +50,7 @@ function makeMunitionsDumpsStore() {
 
 function makeDenominationsStore() {
   return {
-    items: signal<any[]>([]),
+    items: signal<DenominationModel[]>([]),
     totalElements: signal(0),
     isLoading: signal(false),
     error: signal(null),
@@ -93,28 +93,87 @@ function mockMunitionsStockService() {
 async function setup() {
   const user = userEvent.setup();
   const trialsDataService = mockTrialsDataService();
+  const denominationsStore = makeDenominationsStore();
   const view = await render(MunitionsShellComponent, {
     providers: [
       provideTestingEnvironment(),
       { provide: MunitionComponentStore, useValue: makeMunitionComponentStore() },
       { provide: MunitionsDumpsStore, useValue: makeMunitionsDumpsStore() },
-      { provide: DenominationsStore, useValue: makeDenominationsStore() },
+      { provide: DenominationsStore, useValue: denominationsStore },
       { provide: MunitionsStockService, useValue: mockMunitionsStockService() },
       { provide: ClientsDataService, useValue: mockClientsDataService() },
       { provide: TrialsDataService, useValue: trialsDataService },
       { provide: UiDialogService, useValue: { confirm: vi.fn(), input: vi.fn() } },
-      { provide: Router, useValue: { navigateByUrl: vi.fn() } }, provideTranslateService(),
+      { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+      provideTranslateService(),
     ],
   });
 
   view.fixture.detectChanges();
-  return { user, fixture: view.fixture, trialsDataService };
+  return { user, fixture: view.fixture, trialsDataService, denominationsStore };
 }
 
 // // Tests
 //
 
 describe('MunitionsShellComponent', () => {
+  it.each([WarehouseMunitionCategory.MUNITION_COMPONENT, WarehouseMunitionCategory.MUNITION])(
+    'should show missing denomination error without disabling select for %s',
+    async (category) => {
+      const { fixture, denominationsStore } = await setup();
+      const row = { munitionTypeId: 'vaso', denominationId: '', batch: '', quantity: null };
+      fixture.componentInstance.formModel.update((model) => ({
+        ...model,
+        category,
+        multipleComponentsData: category === WarehouseMunitionCategory.MUNITION_COMPONENT ? [row] : [],
+        associatedComponents: category === WarehouseMunitionCategory.MUNITION ? [row] : [],
+      }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const rows =
+        category === WarehouseMunitionCategory.MUNITION_COMPONENT
+          ? fixture.componentInstance.form.multipleComponentsData
+          : fixture.componentInstance.form.associatedComponents;
+      const rowForm = rows[0];
+      if (!rowForm) throw new Error('Missing component form');
+      const selectElements = screen.getAllByRole('combobox');
+      const denominationSelect =
+        selectElements[category === WarehouseMunitionCategory.MUNITION_COMPONENT ? 2 : selectElements.length - 1];
+      if (!denominationSelect) throw new Error('Missing denomination select');
+      expect(denominationSelect).toBeEnabled();
+      expect(rowForm.denominationId().invalid()).toBe(true);
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'WHAREHOUSE_MANAGMENT.MUNITION_CREATE.NO_DENOMINATIONS_ERROR',
+      );
+
+      denominationsStore.items.set([
+        {
+          id: 'denom-1',
+          name: 'Vaso 1',
+          category: 'MUNITION_COMPONENT',
+          munitionType: { id: 'vaso', name: 'Vaso' },
+          neq: 2,
+          unNumber: 'UN0001',
+          weight: 3,
+          active: true,
+        },
+      ]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(denominationSelect).toBeEnabled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      rowForm.munitionTypeId().controlValue.set('other-type');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(denominationSelect).toBeEnabled();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+    },
+  );
+
   beforeEach(() => {
     vi.clearAllMocks();
   });

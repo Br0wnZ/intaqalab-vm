@@ -1,7 +1,7 @@
 ---
 name: widget-service-integration
-version: 1.5.1
-last-updated: 2026-11-16
+version: 1.5.2
+last-updated: 2026-12-03
 description: Integrates INTAQALAB execution widgets with APIs and stores, including series and shot selectors and load/save flows.
 argument-hint: "Número de widget y nombre (ej: '20 — Munition Introduction'). Opcionalmente, ruta del JSON de Swagger."
 tools: [read, edit, search, execute, todo, agent]
@@ -53,8 +53,8 @@ Sigue cada paso consultando su guía de referencia correspondiente:
 - [ ] **Paso 3 — Servicio de Dominio en `data-access/execution/` (ADR-025)**: Crear o extender `shot/shot-<resource>.service.ts` con `@Service()`, URLs puras (`executionTrialUrl`), `httpResource` + `ctx.chain()` para GET dependientes, `awaitResourceValue` para fetch imperativo, y `HttpClient` + `firstValueFrom` para PUT (ADR-020). Re-exportar en `data-access/index.ts`. PROHIBIDO añadir métodos a `ExecutionService`. Guía: [references/01-service-and-models.md](references/01-service-and-models.md).
 - [ ] **Paso 4 — Feature Store NgRx**: Define estados en `execution-state.models.ts` y crea `features/with-<widget>.ts` (usando `withProps()` / `withLinkedState()` cuando proceda). Guía: [references/02-feature-store.md](references/02-feature-store.md).
 - [ ] **Paso 5 — Mapper bidireccional**: Crea `<widget>.mapper.ts` resolviendo IDs Calibry (número ↔ string UI). Guía: [references/03-bidirectional-mapper.md](references/03-bidirectional-mapper.md).
-- [ ] **Paso 6 — Widget Padre**: Extiende `BaseFormWidgetComponent`, usa `TranslatePipe` (nunca `TranslateModule` ni `ChangeDetectionStrategy.OnPush`), inyecta el servicio de dominio específico (`Shot<Resource>Service`), implementa `saveForm()`, selection guard y dirty tracking compuesto. Guía: [references/04-parent-widget-and-tabs.md](references/04-parent-widget-and-tabs.md).
-- [ ] **Paso 7 — Tabs Hijas**: Implementa contrato `{ isDirty, isValid, getFormUpdates(), applyData(), save(), reset() }` con `createDirtyTracker`. Guía: [references/04-parent-widget-and-tabs.md](references/04-parent-widget-and-tabs.md).
+- [ ] **Paso 6 — Widget Padre**: Extiende `BaseFormWidgetComponent`, usa `TranslatePipe` (nunca `TranslateModule` ni `ChangeDetectionStrategy.OnPush`), inyecta el servicio de dominio específico (`Shot<Resource>Service`), implementa `saveForm()`, selection guard y dirty tracking compuesto. Si necesita refresco por `GET /state.updatedAt`, observa `store.executionState()` en effect, omite primera emisión, protege respuesta por trial/selección y fusiona solo campos remotos autorizados; no resetees formulario completo en refrescos parciales. Guía: [references/04-parent-widget-and-tabs.md](references/04-parent-widget-and-tabs.md).
+- [ ] **Paso 7 — Tabs Hijas**: Implementa contrato `{ isDirty, isValid, getFormUpdates(), applyData(), save(), reset() }` con `createDirtyTracker`; añade `createDirtyFlag()` solo para intención explícita de persistencia que no puede inferirse comparando valores. Limpia bandera solo tras guardar correctamente o reset explícito. Guía: [references/04-parent-widget-and-tabs.md](references/04-parent-widget-and-tabs.md).
 - [ ] **Paso 8 — Mocks Express Coherentes**: Actualiza fixtures JSON y rutas en mock server aceptando estados `['PENDING', 'ACTIVE', 'FIRED']`. Guía: [references/05-mock-server-fixtures.md](references/05-mock-server-fixtures.md).
 - [ ] **Paso 9 — Tests Vitest + ATL**: Verifica el widget padre con testing harness usando `provideTranslateService()`, cero `NoopAnimationsModule`/`provideNoopAnimations()`, y mockeando `Shot<Resource>Service` (NUNCA `ExecutionService`). Guía: [references/06-vitest-testing.md](references/06-vitest-testing.md).
 
@@ -62,21 +62,23 @@ Sigue cada paso consultando su guía de referencia correspondiente:
 
 ## 🚫 Anti-patrones Críticos
 
-| ❌ NUNCA                                                          | ✅ SIEMPRE                                                                     |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `inject(ExecutionService)` o añadir métodos a `ExecutionService`  | Inyectar servicio específico (`Shot<Family>Service`) desde `data-access`       |
-| Construir URLs con strings manuales (`${executionUrl}/...`)       | Usar `executionTrialUrl` de `data-access/execution/shared/execution-endpoints` |
-| `TestBed.inject(ExecutionService)` en specs de widgets o features | Mockear e inyectar el servicio específico (`Shot<Family>Service`)              |
-| `override ngOnInit()` en el widget padre                          | `BaseFormWidgetComponent.ngOnInit()` ya registra la instancia                  |
-| `effect(() => signal.set(...))` sin `untracked()`                 | `effect(() => { untracked(() => signal.set(...)) })`                           |
-| `applyData()` sin `#dirtyTracker.syncSnapshot()`                  | Sincronizar snapshot al final de `applyData()` (evita dirty espurio)           |
-| `save()` en tab sin `#dirtyTracker.syncSnapshot()`                | Sincronizar snapshot al final de `save()`                                      |
-| Fixture JSON con IDs de balanza/cámara desconocidos               | Usar `21031`/`21032`/`21045`/`21046` según el mapeo bidireccional              |
-| Mock PUT que rechaza status `PENDING`                             | Aceptar `['PENDING', 'ACTIVE', 'FIRED']`                                       |
-| `isDirty` basado en los selectores de serie/disparo               | `isDirty` = OR de los `isDirty()` de las tabs de datos                         |
-| `this.#service.fetch<Resource>()` directo en constructor          | Usar `effect()` con `#lastLoadedActiveSelection` para idempotencia             |
-| Opciones del store con IDs numéricos                              | Opciones con strings descriptivos (`'bal-01'`); mapper hace la conversión      |
-| Tabs con `@if`/`@switch`                                          | Tabs con `[class.hidden]` para preservar el estado interno                     |
+| ❌ NUNCA                                                          | ✅ SIEMPRE                                                                             |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `inject(ExecutionService)` o añadir métodos a `ExecutionService`  | Inyectar servicio específico (`Shot<Family>Service`) desde `data-access`               |
+| Construir URLs con strings manuales (`${executionUrl}/...`)       | Usar `executionTrialUrl` de `data-access/execution/shared/execution-endpoints`         |
+| `TestBed.inject(ExecutionService)` en specs de widgets o features | Mockear e inyectar el servicio específico (`Shot<Family>Service`)                      |
+| `override ngOnInit()` en el widget padre                          | `BaseFormWidgetComponent.ngOnInit()` ya registra la instancia                          |
+| `effect(() => signal.set(...))` sin `untracked()`                 | `effect(() => { untracked(() => signal.set(...)) })`                                   |
+| `applyData()` sin `#dirtyTracker.syncSnapshot()`                  | Sincronizar snapshot al final de `applyData()` (evita dirty espurio)                   |
+| `save()` en tab sin `#dirtyTracker.syncSnapshot()`                | Sincronizar snapshot al final de `save()`                                              |
+| Usar solo `createDirtyFlag()` para detectar cambios de valores    | `createDirtyTracker()` para cambios; `createDirtyFlag()` solo para intención explícita |
+| `resetForm()` tras cada cambio de `updatedAt`                     | Re-fetch con selection guard y merge del slice remoto que debe actualizarse            |
+| Fixture JSON con IDs de balanza/cámara desconocidos               | Usar `21031`/`21032`/`21045`/`21046` según el mapeo bidireccional                      |
+| Mock PUT que rechaza status `PENDING`                             | Aceptar `['PENDING', 'ACTIVE', 'FIRED']`                                               |
+| `isDirty` basado en los selectores de serie/disparo               | `isDirty` = OR de los `isDirty()` de las tabs de datos                                 |
+| `this.#service.fetch<Resource>()` directo en constructor          | Usar `effect()` con `#lastLoadedActiveSelection` para idempotencia                     |
+| Opciones del store con IDs numéricos                              | Opciones con strings descriptivos (`'bal-01'`); mapper hace la conversión              |
+| Tabs con `@if`/`@switch`                                          | Tabs con `[class.hidden]` para preservar el estado interno                             |
 
 ---
 
@@ -93,3 +95,10 @@ Sigue cada paso consultando su guía de referencia correspondiente:
    ↓
 mapper.mapStateToRequest() → Shot<Resource>Service.update<Resource>() (PUT) → tabs.save() + syncSnapshot()
 ```
+
+### Refresco por `GET /state.updatedAt`
+
+- `ExecutionStore.executionState()` compara por `updatedAt`; obsérvalo desde widget solo si ese widget requiere reacción adicional al refresh del estado.
+- Guarda la primera versión como baseline. Cambios posteriores del mismo trial refrescan el shot actualmente seleccionado; selección cambiada sigue por flujo normal de carga completa.
+- Usa el servicio GET existente, descarta respuesta si trial/serie/disparo cambiaron y evita respuestas antiguas cuando hay otra carga activa.
+- Refresco parcial: fusiona solo los datos derivados de ese proceso. Ejemplo JLT MAO: reemplaza `calibryResult` y `calibryCalculation` (estado/error visibles), conserva `jltMaoData`, señales editables, snapshot y dirty state. No llames `resetForm()` ni `applyShotJltMaoResponse()` para esta ruta.

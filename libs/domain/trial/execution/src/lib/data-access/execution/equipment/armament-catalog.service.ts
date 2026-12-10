@@ -24,12 +24,19 @@ export class ArmamentCatalogService {
     return {
       url: planningUrl(this.#planningUrl, 'equipment', 'items'),
       method: 'GET',
-      params: { itemType: p.itemType, status: 'IN_USE' },
+      params: {
+        itemType: p.itemType,
+        status: 'IN_USE',
+        ...(p.denominationId === undefined ? {} : { denominationId: p.denominationId }),
+      },
     };
   });
 
-  async loadArmamentEquipmentItems(itemType: LoadEquipmentByTypeParams['itemType']): Promise<ArmamentEquipmentItem[]> {
-    this.#loadArmamentItemsParams.set({ itemType });
+  async loadArmamentEquipmentItems(
+    itemType: LoadEquipmentByTypeParams['itemType'],
+    denominationId?: number,
+  ): Promise<ArmamentEquipmentItem[]> {
+    this.#loadArmamentItemsParams.set({ itemType, ...(denominationId === undefined ? {} : { denominationId }) });
     const response = await awaitResourceValue(this.#loadArmamentItemsResource, this.#injector);
     return response.items;
   }

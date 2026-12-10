@@ -2,10 +2,16 @@ import { Component, computed, effect, inject, input, output } from '@angular/cor
 import { MatTabsModule } from '@angular/material/tabs';
 import type { FireTrial, TrialCreateModifyForm } from '@intaqalab/models';
 import { TrialStatus } from '@intaqalab/models';
+import { SaveButton } from '@intaqalab/ui';
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { PlanningGeneralDataStore } from '../../+state/planning-general-data.store';
-import type { PlanningFormSnapshotEvent, PlanningShellMode } from '../../models/planning-shell.model';
+import type {
+  PlanningFormSnapshotEvent,
+  PlanningSection,
+  PlanningSectionSaveAvailability,
+  PlanningShellMode,
+} from '../../models/planning-shell.model';
 import { PLANNING_REVISION_BY_SHELL_MODE } from '../../models/planning-shell.model';
 import { PlanningPermissionsService } from '../../planning-permissions.service';
 import { Armament } from '../armament/armament';
@@ -19,6 +25,7 @@ import { ShootingConditionsComponent } from '../shooting-conditions/shooting-con
   selector: 'inta-feature-planning-general-data-shell',
   imports: [
     TranslatePipe,
+    SaveButton,
     MatTabsModule,
     PlanningGeneralDataFormComponent,
     SeriesAndShots,
@@ -81,6 +88,14 @@ import { ShootingConditionsComponent } from '../shooting-conditions/shooting-con
                 [detectPlanningChanges]="isExecutionModification()"
                 (formSnapshotChanged)="planningFormChanged.emit($event)"
               />
+              <div class="flex justify-end pt-4">
+                <ui-save-button
+                  label="TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.SAVE_BTN"
+                  [isSaving]="isSavingPlanningChanges()"
+                  [isDisabled]="!canSaveSection('general-data')"
+                  (save)="saveSection.emit('general-data')"
+                />
+              </div>
             </div>
           </mat-tab>
           <mat-tab
@@ -95,6 +110,14 @@ import { ShootingConditionsComponent } from '../shooting-conditions/shooting-con
                   [executedShotIds]="executedShotIds()"
                   (formSnapshotChanged)="planningFormChanged.emit($event)"
                 />
+                <div class="flex justify-end pt-4">
+                  <ui-save-button
+                    label="TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.SAVE_BTN"
+                    [isSaving]="isSavingPlanningChanges()"
+                    [isDisabled]="!canSaveSection('series-and-shots')"
+                    (save)="saveSection.emit('series-and-shots')"
+                  />
+                </div>
               </div>
             }
           </mat-tab>
@@ -110,6 +133,14 @@ import { ShootingConditionsComponent } from '../shooting-conditions/shooting-con
                   [executedShotIds]="executedShotIds()"
                   (formSnapshotChanged)="planningFormChanged.emit($event)"
                 />
+                <div class="flex justify-end pt-4">
+                  <ui-save-button
+                    label="TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.SAVE_BTN"
+                    [isSaving]="isSavingPlanningChanges()"
+                    [isDisabled]="!canSaveSection('shooting-conditions')"
+                    (save)="saveSection.emit('shooting-conditions')"
+                  />
+                </div>
               </div>
             }
           </mat-tab>
@@ -125,6 +156,14 @@ import { ShootingConditionsComponent } from '../shooting-conditions/shooting-con
                   [executedShotIds]="executedShotIds()"
                   (formSnapshotChanged)="planningFormChanged.emit($event)"
                 />
+                <div class="flex justify-end pt-4">
+                  <ui-save-button
+                    label="TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.SAVE_BTN"
+                    [isSaving]="isSavingPlanningChanges()"
+                    [isDisabled]="!canSaveSection('munitions')"
+                    (save)="saveSection.emit('munitions')"
+                  />
+                </div>
               </div>
             }
           </mat-tab>
@@ -140,6 +179,14 @@ import { ShootingConditionsComponent } from '../shooting-conditions/shooting-con
                   [executedShotIds]="executedShotIds()"
                   (formSnapshotChanged)="planningFormChanged.emit($event)"
                 />
+                <div class="flex justify-end pt-4">
+                  <ui-save-button
+                    label="TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.SAVE_BTN"
+                    [isSaving]="isSavingPlanningChanges()"
+                    [isDisabled]="!canSaveSection('armament')"
+                    (save)="saveSection.emit('armament')"
+                  />
+                </div>
               </div>
             }
           </mat-tab>
@@ -154,6 +201,14 @@ import { ShootingConditionsComponent } from '../shooting-conditions/shooting-con
                   [detectPlanningChanges]="isExecutionModification()"
                   (formSnapshotChanged)="planningFormChanged.emit($event)"
                 />
+                <div class="flex justify-end pt-4">
+                  <ui-save-button
+                    label="TRIAL_EXECUTION.PLANNING_MODIFICATION.DIALOG.SAVE_BTN"
+                    [isSaving]="isSavingPlanningChanges()"
+                    [isDisabled]="!canSaveSection('measures')"
+                    (save)="saveSection.emit('measures')"
+                  />
+                </div>
               </div>
             }
           </mat-tab>
@@ -173,8 +228,11 @@ export class FeaturePlanningGeneralDataShellComponent {
   readonly mode = input<PlanningShellMode>('planning');
   readonly executedShotIds = input<ReadonlyArray<string>>([]);
   readonly forcedReadonly = input<boolean>(false);
+  readonly sectionSaveAvailability = input<PlanningSectionSaveAvailability>({});
+  readonly isSavingPlanningChanges = input<boolean>(false);
 
   readonly planningFormChanged = output<PlanningFormSnapshotEvent>();
+  readonly saveSection = output<PlanningSection>();
 
   readonly #store = inject(PlanningGeneralDataStore);
   readonly #planningPermissions = inject(PlanningPermissionsService);
@@ -197,7 +255,7 @@ export class FeaturePlanningGeneralDataShellComponent {
 
   /**
    * True si la planificación debe estar bloqueada para edición:
-   * - En modo 'execution-modification': editable solo para Ingeniero de Ensayos en estado INTERRUPTED.
+   * - En modo 'execution-modification': el diálogo padre valida rol y estado; aquí solo se respeta forcedReadonly.
    * - En modo 'planning': bloqueada si el usuario no tiene rol de edición o la prueba no está en UNDER_REVIEW.
    * El store es la única fuente de verdad del estado, así que tras validar/desbloquear
    * el formulario reacciona sin depender del input estático `trial`.
@@ -205,12 +263,16 @@ export class FeaturePlanningGeneralDataShellComponent {
   readonly isReadonly = computed(() => {
     if (this.forcedReadonly()) return true;
     if (this.mode() === 'execution-modification') {
-      return !this.#planningPermissions.canModifyPlanningDuringExecution(this.#currentStatus());
+      return false;
     }
     return !this.#planningPermissions.canEditPlanning() || this.#currentStatus() !== TrialStatus.UNDER_REVIEW;
   });
 
   #currentStatus = computed(() => this.#store.fireTrial()?.status ?? this.trial()?.status ?? TrialStatus.UNDER_REVIEW);
+
+  protected canSaveSection(section: PlanningSection): boolean {
+    return this.sectionSaveAvailability()[section] ?? false;
+  }
 
   // Tabs 2 (series & shots) require general info to exist.
   protected readonly disableSeriesTab = computed(() => !this.#store.hasPlanningInfo());

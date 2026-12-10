@@ -67,6 +67,19 @@ describe('DatosBlancoBola', () => {
     expect(fixture.componentInstance.formState().widgetId).toBe('my-widget-id');
   });
 
+  it('allows saving ball data in PLANNED without an active shot', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    patchState(unprotected(store), { fireTrial: { ...inProgressTrialForm, status: TrialStatus.PLANNED } });
+    fixture.componentInstance['blancoBolaPosition'].set({ x: 100.5, y: null, z: null, unit: 'm' });
+    fixture.detectChanges();
+    expect(store.isExecutionStarted()).toBe(false);
+    expect(fixture.componentInstance['shotLock'].readOnly()).toBe(false);
+    await fixture.componentInstance.saveForm();
+    expect(store.datosBlancoBola().blancoBolax).toEqual({ value: '100.5', unit: 'm' });
+    expect(fixture.componentInstance.formState().dirty).toBe(false);
+  });
+
   it('formState starts clean (not dirty)', async () => {
     const { fixture } = await renderWidget();
     expect(fixture.componentInstance.formState().dirty).toBe(false);

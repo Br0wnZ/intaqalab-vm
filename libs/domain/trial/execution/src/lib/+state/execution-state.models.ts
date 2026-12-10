@@ -1078,3 +1078,9 @@ export interface SeguridadState {
   cierre: SeguridadBlock;
   pique: SeguridadBlock;
 }
+
+/** Borrador efímero y baseline de Seguridad asociados a una serie/disparo. */
+export interface SeguridadShotDraft {
+  draft: SeguridadState;
+  baseline: SeguridadState;
+}

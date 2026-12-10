@@ -1,7 +1,7 @@
 ---
 name: angular-testing-expert
-version: 1.1.4
-last-updated: 2026-11-18
+version: 1.1.5
+last-updated: 2026-12-03
 description: Expert QA guide for Angular 22+, Vitest and Angular Testing Library. Use for behavior-driven tests, signals, Material harnesses and decimal precision regressions across multilingual inputs, display, unit conversion and backend payloads.
 user-invocable: true
 ---
@@ -53,6 +53,8 @@ Cargar [numeric-input-constraints](../numeric-input-constraints/SKILL.md) para s
 - **SIEMPRE** usa `createMockResource()` de `@intaqalab/utils/testing/core` para mockear resources.
 - **SIEMPRE** incluye `provideTestingEnvironment()` de `@intaqalab/config` en los providers.
 - **NUNCA uses `any`:** Tipa todos los mocks y generics con los tipos reales del dominio. Usa `type` imports del modelo correspondiente (e.g. `import type { DocumentDetail } from '../utils-models/...'`). Para recursos, usa `createMockResource<TipoReal>()`. Para mocks de servicio, define un tipo local o `ReturnType<typeof makeMockXxx>`.
+- **Execution widgets / `updatedAt`:** Al probar refresco reactivo, fija estado inicial como baseline y luego cambia `ExecutionStateService.executionStateResource` con nuevo `updatedAt`. Comprueba un GET al shot seleccionado, descarta respuesta stale al cambiar selección, y asegura que un refresh parcial solo actualiza su slice remoto: valores editados, snapshot y `dirty` siguen intactos. Si se muestra estado derivado (p. ej. `calibryCalculation.status`), prueba que no queda texto obsoleto como `PENDING` después de recibir `UP_TO_DATE`.
+- **`createDirtyFlag()`:** Comprueba inicialmente dirty/clean según configuración, que `markDirty()` lo activa, que solo `markClean()` tras save exitoso lo limpia, y que un save rechazado lo mantiene dirty. Si se combina con `createDirtyTracker()`, prueba ambos: cambios de valores y bandera explícita.
 
 ### 3. Lifecycle Hooks de Tests
 

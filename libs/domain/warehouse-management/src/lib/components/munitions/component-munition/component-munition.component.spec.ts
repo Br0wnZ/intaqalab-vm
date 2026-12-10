@@ -1,7 +1,9 @@
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { form } from '@angular/forms/signals';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { By } from '@angular/platform-browser';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { provideTranslateService } from '@ngx-translate/core';
@@ -87,7 +89,8 @@ async function setup(
       provideTestingEnvironment(),
       { provide: DenominationsStore, useValue: denominationsStore },
       { provide: MunitionComponentStore, useValue: munitionComponentStore },
-      { provide: MunitionsDumpsStore, useValue: munitionsDumpsStore }, provideTranslateService(),
+      { provide: MunitionsDumpsStore, useValue: munitionsDumpsStore },
+      provideTranslateService(),
     ],
   });
 
@@ -141,11 +144,9 @@ describe('ComponentMunitionComponent', () => {
       expect(screen.getByText('WHAREHOUSE_MANAGMENT.MUNITION_CREATE.MUNITION_TYPE_LABEL')).toBeInTheDocument();
     });
 
-    it('should show the denomination input', async () => {
+    it('should show the denomination select', async () => {
       await setup();
-      expect(
-        screen.getByPlaceholderText('WHAREHOUSE_MANAGMENT.MUNITION_CREATE.DENOMINATION_PLACEHOLDER'),
-      ).toBeInTheDocument();
+      expect(screen.getByText('WHAREHOUSE_MANAGMENT.MUNITION_CREATE.DENOMINATION_LABEL')).toBeInTheDocument();
     });
 
     it('should show the batch input', async () => {
@@ -170,24 +171,6 @@ describe('ComponentMunitionComponent', () => {
     });
   });
 
-  describe('displayFn', () => {
-    it('should return empty string when option is null', async () => {
-      const { component } = await setup();
-      expect(component.displayFn(null)).toBe('');
-    });
-
-    it('should return option itself when option is a string', async () => {
-      const { component } = await setup();
-      expect(component.displayFn('Test')).toBe('Test');
-    });
-
-    it('should return option name when option is DenominationModel', async () => {
-      const { component } = await setup();
-      const denom = makeDenomination({ name: 'Denom X' });
-      expect(component.displayFn(denom)).toBe('Denom X');
-    });
-  });
-
   describe('munitionTypeChangeHandler', () => {
     it('should reset denominationId and trigger store search', async () => {
       const { component, componentForm, denominationsStore, fixture } = await setup();
@@ -207,30 +190,60 @@ describe('ComponentMunitionComponent', () => {
     });
   });
 
-  describe('filteredOptions', () => {
-    it('should return empty array when denomination query is <= 2 characters', async () => {
-      const denominations = [makeDenomination({ name: 'Vaso 1' })];
-      const { component, componentForm, fixture } = await setup({ denominationsItems: denominations });
+  describe('denomination select', () => {
+    it('should show an empty-state error only after selecting a munition type without denominations', async () => {
+      const { componentForm, fixture } = await setup();
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
       componentForm.munitionTypeId().controlValue.set('vaso');
-      componentForm.denominationId().controlValue.set('Va');
       fixture.detectChanges();
 
-      expect(component.filteredOptions()).toEqual([]);
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'WHAREHOUSE_MANAGMENT.MUNITION_CREATE.NO_DENOMINATIONS_ERROR',
+      );
     });
 
-    it('should return matched options when query is > 2 characters and repository matches', async () => {
-      const denominations = [
-        makeDenomination({ name: 'Vaso 1', munitionType: { id: 'vaso', name: 'Vaso' } }),
-        makeDenomination({ name: 'Proyectil 1', munitionType: { id: 'vaso', name: 'Vaso' } }),
-      ];
-      const { component, componentForm, fixture } = await setup({ denominationsItems: denominations });
+    it('should clear the empty-state error when denominations become available', async () => {
+      const { componentForm, denominationsStore, fixture } = await setup();
       componentForm.munitionTypeId().controlValue.set('vaso');
-      componentForm.denominationId().controlValue.set('Vas');
       fixture.detectChanges();
 
-      const filtered = component.filteredOptions();
-      expect(filtered).toHaveLength(1);
-      expect(filtered[0].name).toBe('Vaso 1');
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+
+      denominationsStore.items.set([makeDenomination()]);
+      fixture.detectChanges();
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('should filter options by name and store selected denomination id', async () => {
+      const denominations = [
+        makeDenomination({ name: 'Vaso 1' }),
+        makeDenomination({
+          id: 'denom-2',
+          name: 'Proyectil 1',
+        }),
+      ];
+      const { componentForm, fixture, user } = await setup({ denominationsItems: denominations });
+      componentForm.munitionTypeId().controlValue.set('vaso');
+      fixture.detectChanges();
+
+      const loader = TestbedHarnessEnvironment.loader(fixture);
+      const selects = await loader.getAllHarnesses(MatSelectHarness);
+      const denominationSelect = selects[1];
+      if (!denominationSelect) throw new Error('Missing denomination select');
+
+      await denominationSelect.open();
+      await user.type(screen.getByPlaceholderText('COMMONS.SEARCH'), 'Vas');
+      fixture.detectChanges();
+
+      expect(screen.getByText('Vaso 1')).toBeInTheDocument();
+      expect(screen.queryByText('Proyectil 1')).not.toBeInTheDocument();
+
+      await user.click(screen.getByText('Vaso 1'));
+
+      expect(componentForm.denominationId().value()).toBe('denom-1');
     });
   });
 

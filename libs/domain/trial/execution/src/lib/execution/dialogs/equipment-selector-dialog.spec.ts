@@ -1,10 +1,15 @@
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatSelectHarness } from '@angular/material/select/testing';
+import { provideTestingEnvironment } from '@intaqalab/config';
 import { AuthService, Role } from '@intaqalab/core';
+import { PlanningMunitionsService } from '@intaqalab/data-access-planning';
 import { QualificationTypeEnum } from '@intaqalab/models';
 import { provideTranslateService } from '@ngx-translate/core';
 import { render, screen } from '@testing-library/angular';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EquipmentSelectionService } from '../../data-access';
@@ -24,6 +29,7 @@ const mockItemsByCategory = {
     { id: 'rd-002', label: 'RD-002 / DOP-002' },
   ],
   [EquipmentTypeEnum.ANTENNA]: [{ id: 'ant-001', label: 'ANT-001 / ANT-001' }],
+  [EquipmentTypeEnum.BALANCE]: [{ id: 'balance-01', label: 'Balanza 1 / BAL-01' }],
 };
 
 function createMockExecutionService(initialSelections: EquipmentSelectorResponse = []) {
@@ -99,9 +105,68 @@ function createMockPlanningService(
         qualificationType: QualificationTypeEnum.QUANTITATIVE,
         measurements: [EquipmentMagnitudeTagEnum.TIEMPO],
       },
+      {
+        id: 'weight',
+        magnitudeCode: 'WEIGHT',
+        magnitudeLabel: 'Pesos',
+        qualificationType: QualificationTypeEnum.QUANTITATIVE,
+        measurements: [EquipmentMagnitudeTagEnum.PESOS],
+      },
     ],
     isLoading: () => false,
     error: () => failure,
+  };
+}
+
+function createMockPlanningMunitionsService(mainDenominationId = 4) {
+  return {
+    load: vi.fn(),
+    munitionsResource: {
+      status: signal<'resolved'>('resolved').asReadonly(),
+      hasValue: () => true,
+      value: () => ({
+        series: [
+          {
+            seriesId: 's1',
+            configurations: [
+              {
+                id: 'config-1',
+                seriesId: 's1',
+                assignedShotIds: ['d1'],
+                denomination: { id: mainDenominationId, name: 'Munición planificada' },
+                munitionTypeId: 44,
+                components: [
+                  {
+                    id: 'component-1',
+                    munitionTypeId: 5,
+                    denomination: { id: 5, name: 'Componente planificado' },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            seriesId: 's2',
+            configurations: [
+              {
+                id: 'config-2',
+                seriesId: 's2',
+                assignedShotIds: ['d2'],
+                denomination: { id: 4, name: 'Munición planificada' },
+                munitionTypeId: 44,
+                components: [
+                  {
+                    id: 'component-2',
+                    munitionTypeId: 5,
+                    denomination: { id: 5, name: 'Componente planificado' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    },
   };
 }
 
@@ -113,11 +178,13 @@ describe('EquipmentSelectorDialog', () => {
     roles: Role[] = [Role.INTAQALAB_ADMIN],
     planningService = createMockPlanningService(),
     executionService = createMockExecutionService(),
+    planningMunitionsService = createMockPlanningMunitionsService(),
   ) => {
     closeMock = vi.fn();
     const view = await render(EquipmentSelectorDialog, {
       componentProviders: [{ provide: EquipmentSelectorPlanningService, useValue: planningService }],
       providers: [
+        provideTestingEnvironment(),
         {
           provide: AuthService,
           useFactory: () => {
@@ -127,8 +194,10 @@ describe('EquipmentSelectorDialog', () => {
           },
         },
         { provide: EquipmentSelectionService, useValue: executionService },
+        { provide: PlanningMunitionsService, useValue: planningMunitionsService },
         { provide: MatDialogRef, useValue: { close: closeMock } },
-        { provide: MAT_DIALOG_DATA, useValue: data }, provideTranslateService(),
+        { provide: MAT_DIALOG_DATA, useValue: data },
+        provideTranslateService(),
       ],
     });
     return { ...view, component: view.fixture.componentInstance };
@@ -251,6 +320,22 @@ describe('EquipmentSelectorDialog', () => {
     });
   });
 
+  it('enables Pesos munition selector with planned main and component denominations', async () => {
+    const { component, fixture } = await setup(mockData, [Role.INTAQALAB_ADMIN], createMockPlanningService(['weight']));
+    const row = component.activeTagRows()[0];
+    if (!row) throw new Error('Weight equipment row missing');
+    fixture.detectChanges();
+
+    const selects = screen.getAllByRole('combobox');
+    const munitionSelect = selects[1];
+    if (!munitionSelect) throw new Error('Munition selector missing');
+    expect(munitionSelect).toBeEnabled();
+    await userEvent.click(munitionSelect);
+
+    expect(screen.getByRole('option', { name: 'Munición planificada' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Componente planificado' })).toBeInTheDocument();
+  });
+
   it('hides all tags when the user has no matching role', async () => {
     const { component } = await setup(mockData, []);
     expect(component.visibleTags()).toEqual([]);
@@ -349,6 +434,100 @@ describe('EquipmentSelectorDialog', () => {
     const rowId = component.activeTagRows()[0].rowId;
     component.setFieldValue(rowId, 'radar_doppler', 'rd-001');
     expect(component.getFieldValue(rowId, 'radar_doppler')).toBe('rd-001');
+  });
+
+  it('keeps assigned radars and antennas visible but disabled in other pairs sharing shots', async () => {
+    const { component, fixture } = await setup();
+    component.handleSeriesSelection(component.activeTagRows()[0].rowId, ['s1']);
+    const user = userEvent.setup();
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const [radar, antenna] = await loader.getAllHarnesses(MatSelectHarness);
+
+    await radar.open();
+    await user.click(screen.getByRole('option', { name: 'RD-001 / DOP-001' }));
+    await antenna.open();
+    await user.click(screen.getByRole('option', { name: 'ANT-001 / ANT-001' }));
+    await user.click(screen.getByRole('button', { name: 'TRIAL_EXECUTION.DIALOGS.EQUIPMENT_SELECTOR.ADD_EQUIPMENT' }));
+    component.handleSeriesSelection(component.activeTagRows()[1].rowId, ['s1']);
+
+    const selects = await loader.getAllHarnesses(MatSelectHarness);
+    await selects[4].open();
+    expect(screen.getByRole('option', { name: 'RD-001 / DOP-001' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: 'RD-002 / DOP-002' })).toHaveAttribute('aria-disabled', 'false');
+    await selects[4].close();
+
+    await selects[5].open();
+    expect(screen.getByRole('option', { name: 'ANT-001 / ANT-001' })).toHaveAttribute('aria-disabled', 'true');
+    await selects[5].close();
+
+    await radar.open();
+    expect(screen.getByRole('option', { name: 'RD-001 / DOP-001', selected: true })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+    await radar.close();
+    await antenna.open();
+    expect(screen.getByRole('option', { name: 'ANT-001 / ANT-001', selected: true })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+    await antenna.close();
+  });
+
+  it('allows reusing a radar and antenna for different shots', async () => {
+    const { component, fixture } = await setup();
+    const firstRowId = component.activeTagRows()[0].rowId;
+    component.setFieldValue(firstRowId, 'radar_doppler', 'rd-001');
+    component.setFieldValue(firstRowId, 'antena', 'ant-001');
+    component.handleSeriesSelection(firstRowId, ['s1']);
+    component.addRow();
+    const otherRowId = component.activeTagRows()[1].rowId;
+    component.handleSeriesSelection(otherRowId, ['s2']);
+
+    const user = userEvent.setup();
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const selects = await loader.getAllHarnesses(MatSelectHarness);
+    await selects[4].open();
+    expect(screen.getByRole('option', { name: 'RD-001 / DOP-001' })).toHaveAttribute('aria-disabled', 'false');
+    await user.click(screen.getByRole('option', { name: 'RD-001 / DOP-001' }));
+    await selects[5].open();
+    expect(screen.getByRole('option', { name: 'ANT-001 / ANT-001' })).toHaveAttribute('aria-disabled', 'false');
+    await user.click(screen.getByRole('option', { name: 'ANT-001 / ANT-001' }));
+    expect(component.getFieldValue(otherRowId, 'radar_doppler')).toBe('rd-001');
+    expect(component.getFieldValue(otherRowId, 'antena')).toBe('ant-001');
+  });
+
+  it.each([
+    ['radar_doppler', 'rd-001'],
+    ['antena', 'ant-001'],
+  ])('keeps shots occupied by a shared %s visible but disabled', async (fieldKey, itemId) => {
+    const { component, fixture } = await setup({
+      ...mockData,
+      serieDisparoMap: { s1: ['d1', 'd2'] },
+    });
+    const firstRowId = component.activeTagRows()[0].rowId;
+    component.handleSeriesSelection(firstRowId, ['s1']);
+    component.setRowDisparos(firstRowId, ['d1']);
+    component.setFieldValue(firstRowId, fieldKey, itemId);
+    component.addRow();
+    const otherRowId = component.activeTagRows()[1].rowId;
+    component.handleSeriesSelection(otherRowId, ['s1']);
+    component.setRowDisparos(otherRowId, ['d2']);
+    component.setFieldValue(otherRowId, fieldKey, itemId);
+
+    const user = userEvent.setup();
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const selects = await loader.getAllHarnesses(MatSelectHarness);
+    await selects[7].open();
+    expect(screen.getByRole('option', { name: 'Disparo 1' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: 'Disparo 2', selected: true })).toHaveAttribute('aria-disabled', 'false');
+
+    component.setFieldValue(firstRowId, fieldKey, '');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(screen.getByRole('option', { name: 'Disparo 1' })).toHaveAttribute('aria-disabled', 'false');
+    await user.click(screen.getByRole('option', { name: 'Disparo 1' }));
+    expect(component.activeTagRows()[1].disparos).toEqual(['d1', 'd2']);
   });
 
   it('setRowSeries and setRowDisparos store the given arrays', async () => {
@@ -527,8 +706,10 @@ describe('EquipmentSelectorDialog', () => {
           },
         },
         { provide: EquipmentSelectionService, useValue: mockService },
+        { provide: PlanningMunitionsService, useValue: createMockPlanningMunitionsService() },
         { provide: MatDialogRef, useValue: { close: vi.fn() } },
-        { provide: MAT_DIALOG_DATA, useValue: mockData }, provideTranslateService(),
+        { provide: MAT_DIALOG_DATA, useValue: mockData },
+        provideTranslateService(),
       ],
     }).then((v) => ({ ...v, component: v.fixture.componentInstance }));
 
@@ -537,6 +718,122 @@ describe('EquipmentSelectorDialog', () => {
     expect(row.fieldValues['radar_doppler']).toBe('9876');
     expect(row.series).toEqual(['s2']);
     expect(row.disparos).toEqual(['d2']);
+  });
+
+  it('hydrates all three Pesos assignments from the equipment GET response', async () => {
+    const executionService = createMockExecutionService([
+      {
+        measurementGroup: EquipmentMagnitudeTagEnum.PESOS,
+        selections: [
+          {
+            equipmentItemId: 4547,
+            categoryId: EquipmentTypeEnum.BALANCE,
+            munitionDenominationId: '4',
+            seriesIds: ['s1'],
+            shotIds: ['d1'],
+          },
+          {
+            equipmentItemId: 4447,
+            categoryId: EquipmentTypeEnum.BALANCE,
+            munitionDenominationId: '5',
+            seriesIds: ['s2'],
+            shotIds: ['d2'],
+          },
+          {
+            equipmentItemId: 4376,
+            categoryId: EquipmentTypeEnum.BALANCE,
+            munitionDenominationId: '4',
+            seriesIds: ['s1', 's2'],
+            shotIds: ['d1', 'd2'],
+          },
+        ],
+      },
+    ]);
+    const { component, fixture } = await setup(
+      mockData,
+      [Role.INTAQALAB_ADMIN],
+      createMockPlanningService(['weight']),
+      executionService,
+    );
+
+    component.selectTag(EquipmentMagnitudeTagEnum.PESOS);
+    fixture.detectChanges();
+
+    expect(component.activeTagRows()).toHaveLength(3);
+    expect(component.activeTagRows().map((row) => row.fieldValues)).toEqual([
+      { balanza: '4547', municion: '4' },
+      { balanza: '4447', municion: '5' },
+      { balanza: '4376', municion: '4' },
+    ]);
+    expect(screen.getAllByRole('combobox')).toHaveLength(12);
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(component.getItemsByCategory(EquipmentTypeEnum.MUNITION, ['s2'])).toHaveLength(2);
+    });
+    const selects = await TestbedHarnessEnvironment.loader(fixture).getAllHarnesses(MatSelectHarness);
+    const secondRowMunitionSelect = selects[5];
+    const thirdRowMunitionSelect = selects[9];
+    if (!secondRowMunitionSelect || !thirdRowMunitionSelect) throw new Error('Hydrated munition selectors missing');
+    expect(await secondRowMunitionSelect.getValueText()).toBe('Componente planificado');
+    expect(await thirdRowMunitionSelect.getValueText()).toBe('Munición planificada');
+  });
+
+  it('shows planned shot-scoped munition on matching balance rows without duplicating its assignment', async () => {
+    const executionService = createMockExecutionService([
+      {
+        measurementGroup: EquipmentMagnitudeTagEnum.PESOS,
+        selections: [
+          ...['4547', '4447', '4376'].map((equipmentItemId) => ({
+            equipmentItemId: Number(equipmentItemId),
+            categoryId: EquipmentTypeEnum.BALANCE,
+            seriesIds: ['s1'],
+            shotIds: ['d1'],
+          })),
+          {
+            equipmentItemId: 18971,
+            categoryId: EquipmentTypeEnum.BALANCE,
+            seriesIds: ['s1', 's2'],
+            shotIds: ['d1', 'd2'],
+          },
+          {
+            equipmentItemId: 1,
+            categoryId: EquipmentTypeEnum.MUNITION,
+            seriesIds: ['s1'],
+            shotIds: ['d1'],
+          },
+        ],
+      },
+    ]);
+    const { component, fixture } = await setup(
+      mockData,
+      [Role.INTAQALAB_ADMIN],
+      createMockPlanningService(['weight']),
+      executionService,
+      createMockPlanningMunitionsService(1),
+    );
+
+    component.selectTag(EquipmentMagnitudeTagEnum.PESOS);
+    fixture.detectChanges();
+
+    expect(component.activeTagRows()).toHaveLength(4);
+    expect(component.activeTagRows().map((row) => row.fieldValues['municion'] ?? '')).toEqual(['1', '', '', '']);
+    expect(component.activeTagRows().map((row) => component.getFieldValue(row.rowId, 'municion'))).toEqual([
+      '1',
+      '1',
+      '1',
+      '',
+    ]);
+
+    const selects = await TestbedHarnessEnvironment.loader(fixture).getAllHarnesses(MatSelectHarness);
+    for (const munitionSelect of [selects[1], selects[5], selects[9]]) {
+      if (!munitionSelect) throw new Error('Munition selector missing for balance row');
+      expect(await munitionSelect.getValueText()).toBe('Munición planificada');
+    }
+    const broadAssignmentMunitionSelect = selects[13];
+    if (!broadAssignmentMunitionSelect) throw new Error('Broad assignment munition selector missing');
+    expect(await broadAssignmentMunitionSelect.getValueText()).toBe('');
+    expect(component.isDirty()).toBe(false);
   });
 
   it('enables magnitude field and returns Video AV and Video C magnitudes from planning measures', async () => {

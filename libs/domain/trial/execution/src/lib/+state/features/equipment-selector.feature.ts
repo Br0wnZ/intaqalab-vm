@@ -69,11 +69,19 @@ function toEquipmentSelectionApi(equipments: EquipmentMagnitudeSelectionGroup[])
 
         return {
           equipmentItemId,
-          equipmentDenominationId: equipmentItemId,
           categoryId: selection.categoryId,
           ...(isVideoMeasurementGroup(group.id)
             ? { measureId: selection.magnitude ?? undefined }
-            : { magnitude: selection.magnitude ?? null }),
+            : group.id === EquipmentMagnitudeTagEnum.PESOS &&
+                selection.categoryId === EquipmentTypeEnum.BALANCE &&
+                (selection.munitionDenominationId || selection.magnitude)
+              ? {
+                  ...(selection.munitionDenominationId
+                    ? { munitionDenominationId: selection.munitionDenominationId }
+                    : {}),
+                  ...(selection.magnitude ? { magnitude: selection.magnitude } : {}),
+                }
+              : { magnitude: selection.magnitude ?? null }),
           channel: selection.channel ?? null,
           seriesIds: selection.series,
           shotIds: selection.disparos,
@@ -101,6 +109,11 @@ function fromEquipmentSelectionApi(
           categoryId: selection.categoryId as EquipmentTypeEnum,
           magnitude:
             (isVideoMeasurementGroup(group.measurementGroup) ? selection.measureId : selection.magnitude) ?? null,
+          ...(group.measurementGroup === EquipmentMagnitudeTagEnum.PESOS &&
+          selection.categoryId === EquipmentTypeEnum.BALANCE &&
+          selection.munitionDenominationId !== undefined
+            ? { munitionDenominationId: selection.munitionDenominationId }
+            : {}),
           channel: selection.channel ?? null,
           series: selection.seriesIds ?? [],
           disparos: selection.shotIds ?? selection.shootIds ?? [],

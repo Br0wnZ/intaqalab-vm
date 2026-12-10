@@ -1,23 +1,11 @@
-import {
-  Component,
-  ViewEncapsulation,
-  computed,
-  effect,
-  inject,
-  input,
-  output,
-  signal,
-} from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, ViewEncapsulation, computed, effect, inject, input, output, signal } from '@angular/core';
 import type { FieldTree } from '@angular/forms/signals';
 import { FormField } from '@angular/forms/signals';
-import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatButtonModule } from '@intaqalab/theme';
 import { IntaSignalSelectComponent } from '@intaqalab/ui';
@@ -42,10 +30,7 @@ type RepositoryDenominations = Record<string, DenominationModel[]>;
     FormField,
     MatFormFieldModule,
     MatCheckboxModule,
-    MatSelectModule,
     MatInputModule,
-    FormsModule,
-    MatAutocompleteModule,
     MatIconModule,
     MatTooltipModule,
   ],
@@ -75,28 +60,22 @@ type RepositoryDenominations = Record<string, DenominationModel[]>;
           }
         </div>
         <div>
-          <label for="denomination" class="block text-sm font-medium text-gray-700 mb-2">
-            {{ 'WHAREHOUSE_MANAGMENT.MUNITION_CREATE.DENOMINATION_LABEL' | translate }}
-          </label>
-          <mat-form-field appearance="outline" class="w-full" [subscriptSizing]="'dynamic'">
-            <input
-              id="denomination"
-              type="text"
-              matInput
-              [placeholder]="'WHAREHOUSE_MANAGMENT.MUNITION_CREATE.DENOMINATION_PLACEHOLDER' | translate"
-              [formField]="form().denominationId"
-              [matAutocomplete]="auto"
-            />
-            <mat-autocomplete [displayWith]="displayFn" #auto="matAutocomplete">
-              @for (option of filteredOptions(); track option.id) {
-                <mat-option [value]="option">{{ option.name }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (
-            form().denominationId().touched() &&
-            (form().denominationId().disabled() || form().denominationId().errors().length)
-          ) {
+          <ui-inta-signal-select
+            appearance="outline"
+            [id]="'denomination'"
+            [valueKey]="'id'"
+            [labelKey]="'name'"
+            [formField]="form().denominationId"
+            [searchable]="true"
+            [label]="'WHAREHOUSE_MANAGMENT.MUNITION_CREATE.DENOMINATION_LABEL' | translate"
+            [placeholder]="'WHAREHOUSE_MANAGMENT.MUNITION_CREATE.DENOMINATION_PLACEHOLDER' | translate"
+            [options]="denominationOptions()"
+          />
+          @if (form().munitionTypeId().value() && denominationOptions().length === 0) {
+            <div role="alert" class="text-sm text-[var(--mat-sys-error)] space-y-1">
+              <p>{{ 'WHAREHOUSE_MANAGMENT.MUNITION_CREATE.NO_DENOMINATIONS_ERROR' | translate }}</p>
+            </div>
+          } @else if (form().denominationId().touched() && form().denominationId().errors().length) {
             <div class="text-sm text-[var(--mat-sys-error)] space-y-1">
               <p>{{ 'COMMONS.REQUIRED_FIELD' | translate }}</p>
             </div>
@@ -177,16 +156,6 @@ export class ComponentMunitionComponent {
     getMunitionsPartitionedByCategory(this.#munitionComponentStore.items(), 'MUNITION_COMPONENT'),
   );
 
-  displayFn(option: DenominationModel | string | null): string {
-    if (option === null) {
-      return '';
-    } else if (typeof option === 'string') {
-      return option;
-    } else {
-      return `${option.name}`;
-    }
-  }
-
   readonly #repositoryDenominations = signal<RepositoryDenominations>({});
 
   constructor() {
@@ -210,15 +179,8 @@ export class ComponentMunitionComponent {
     this.#denominationStore.search({ munitionTypeId, pageSize: 500, active: true });
   }
 
-  readonly filteredOptions = computed<DenominationModel[]>(() => {
-    const denominationValue = this.form().denominationId().value().toString();
-    const munitionType = this.form().munitionTypeId().value();
-
-    if (denominationValue.length <= 2) return [];
-
-    const denominations = this.#repositoryDenominations()[munitionType.toLocaleLowerCase()] ?? [];
-    const criteria = denominationValue.toLocaleLowerCase();
-
-    return denominations.filter((e) => e.name.toLocaleLowerCase().includes(criteria));
+  readonly denominationOptions = computed<DenominationModel[]>(() => {
+    const munitionTypeId = this.form().munitionTypeId().value().toLocaleLowerCase();
+    return this.#repositoryDenominations()[munitionTypeId] ?? [];
   });
 }

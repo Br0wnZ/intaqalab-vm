@@ -124,6 +124,11 @@ interface MassConfigForm {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
                 </mat-select>
+                @if (massForm.weaponItemId().touched() && massForm.weaponItemId().invalid()) {
+                  <mat-error>
+                    {{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_ARMA_REQUIRED' | translate }}
+                  </mat-error>
+                }
               </mat-form-field>
             </div>
 
@@ -157,6 +162,11 @@ interface MassConfigForm {
                     <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                   }
                 </mat-select>
+                @if (massForm.tubo().touched() && massForm.tubo().invalid()) {
+                  <mat-error>
+                    {{ 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_TUBO_REQUIRED' | translate }}
+                  </mat-error>
+                }
               </mat-form-field>
             </div>
 
@@ -232,7 +242,10 @@ export class ArmamentIntroductionMassConfigDialog {
       );
 
       required(path.arma, { message: 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.ARMA_REQUIRED' });
-      required(path.tubo, { message: 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.TUBO_REQUIRED' });
+      required(path.weaponItemId, {
+        message: 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_ARMA_REQUIRED',
+      });
+      required(path.tubo, { message: 'TRIAL_EXECUTION.WIDGETS.ARMAMENT_INTRODUCTION.N_SERIE_TUBO_REQUIRED' });
 
       disabled(path.tubo, () => this.tubeDisabled());
       disabled(path, () => this.isSaving());
@@ -331,8 +344,7 @@ export class ArmamentIntroductionMassConfigDialog {
     const selected = this.#selectedItem(this.data.weaponItems, this.formModel().arma);
     const selectedSerialItem = this.#selectedItem(this.data.weaponItems, this.formModel().weaponItemId);
     return (
-      (selectedSerialItem?.denominationId === selected?.denominationId ? selectedSerialItem : selected)?.serialNumber ??
-      ''
+      (selectedSerialItem?.denominationId === selected?.denominationId ? selectedSerialItem?.serialNumber : '') ?? ''
     );
   });
   readonly tubeSerialOptions = computed(() => {
@@ -428,13 +440,10 @@ export class ArmamentIntroductionMassConfigDialog {
 
   onWeaponSelected(weaponId: string | null): void {
     const selected = this.#selectedItem(this.data.weaponItems, weaponId);
-    const serialItem = selected
-      ? this.data.weaponItems.find((item) => item.denominationId === selected.denominationId && item.serialNumber)
-      : undefined;
     this.formModel.update((formValue) => ({
       ...formValue,
       arma: selected ? String(selected.denominationId) : weaponId,
-      weaponItemId: serialItem ? String(serialItem.id) : selected ? String(selected.id) : null,
+      weaponItemId: null,
     }));
   }
 

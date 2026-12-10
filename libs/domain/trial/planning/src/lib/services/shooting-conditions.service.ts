@@ -24,12 +24,19 @@ import type {
 const DEFAULT_DISTANCE_UNIT = MeasureUnitEnum.M;
 /** Unidad de ángulo por defecto cuando el backend no la devuelve. */
 const DEFAULT_ANGLE_UNIT = MeasureUnitEnum.DEGREES;
+/** Unidad de orientación por defecto cuando el backend no la devuelve. */
+const DEFAULT_ORIENTATION_UNIT = MeasureUnitEnum.MILS;
 /** Unidad de velocidad por defecto cuando el backend no la devuelve. */
 const DEFAULT_SPEED_UNIT = MeasureUnitEnum.M_S;
 /** Unidad de peso por defecto cuando el backend no la devuelve. */
 const DEFAULT_WEIGHT_UNIT = MeasureUnitEnum.KG;
 /** Unidad de peso de pólvora por defecto cuando el backend no la devuelve. */
 const DEFAULT_POWDER_WEIGHT_UNIT = MeasureUnitEnum.G;
+
+function normalizeOrientationUnit(unit: unknown): string | null {
+  if (typeof unit !== 'string' || unit.length === 0) return null;
+  return unit === '°°' ? MeasureUnitEnum.MILS : unit;
+}
 
 function mapShotRecord(shot: Record<string, unknown>, units: ShootingConditionsUnits): Shot {
   const date = shot['date'];
@@ -41,27 +48,30 @@ function mapShotRecord(shot: Record<string, unknown>, units: ShootingConditionsU
     targetMaterialId: (shot['targetMaterialId'] as string) ?? '',
     targetDimensionsId: (shot['targetDimensionsId'] as string) ?? '',
     targetThicknessId: (shot['targetThicknessId'] as string) ?? '',
-    distance: (shot['distance'] as number) ?? 0,
+    distance: (shot['distance'] as number | null) ?? null,
     distanceUnit: (shot['distanceUnit'] as string) ?? units.distance ?? DEFAULT_DISTANCE_UNIT,
-    targetInclination: (shot['targetInclination'] as number) ?? 0,
+    targetInclination: (shot['targetInclination'] as number | null) ?? null,
     targetInclinationUnit: (shot['targetInclinationUnit'] as string) ?? units.targetInclination ?? DEFAULT_ANGLE_UNIT,
-    orientation: (shot['orientation'] as number) ?? 0,
-    orientationUnit: (shot['orientationUnit'] as string) ?? units.orientation ?? DEFAULT_ANGLE_UNIT,
-    elevation: (shot['elevation'] as number) ?? 0,
+    orientation: (shot['orientation'] as number | null) ?? null,
+    orientationUnit:
+      normalizeOrientationUnit(shot['orientationUnit']) ??
+      normalizeOrientationUnit(units.orientation) ??
+      DEFAULT_ORIENTATION_UNIT,
+    elevation: (shot['elevation'] as number | null) ?? null,
     elevationUnit: (shot['elevationUnit'] as string) ?? units.elevation ?? DEFAULT_ANGLE_UNIT,
-    angle: (shot['angle'] as number) ?? 0,
+    angle: (shot['angle'] as number | null) ?? null,
     angleUnit: (shot['angleUnit'] as string) ?? units.angle ?? DEFAULT_ANGLE_UNIT,
-    range: (shot['range'] as number) ?? 0,
+    range: (shot['range'] as number | null) ?? null,
     rangeUnit: (shot['rangeUnit'] as string) ?? units.range ?? DEFAULT_DISTANCE_UNIT,
     impactZoneId: (shot['impactZoneId'] as string) ?? '',
-    functioningHeight: (shot['functioningHeight'] as number) ?? 0,
+    functioningHeight: (shot['functioningHeight'] as number | null) ?? null,
     functioningHeightUnit:
       (shot['functioningHeightUnit'] as string) ?? units.functioningHeight ?? DEFAULT_DISTANCE_UNIT,
-    nominalSpeed: (shot['nominalSpeed'] as number) ?? 0,
+    nominalSpeed: (shot['nominalSpeed'] as number | null) ?? null,
     nominalSpeedUnit: (shot['nominalSpeedUnit'] as string) ?? units.nominalSpeed ?? DEFAULT_SPEED_UNIT,
-    powderWeight: (shot['powderWeight'] as number) ?? 0,
+    powderWeight: (shot['powderWeight'] as number | null) ?? null,
     powderWeightUnit: (shot['powderWeightUnit'] as string) ?? units.powderWeight ?? DEFAULT_POWDER_WEIGHT_UNIT,
-    projectileWeight: ((shot['projectileWeight'] ?? shot['projectWeight']) as number) ?? 0,
+    projectileWeight: ((shot['projectileWeight'] ?? shot['projectWeight']) as number | null) ?? null,
     projectileWeightUnit: (shot['projectileWeightUnit'] as string) ?? units.projectileWeight ?? DEFAULT_WEIGHT_UNIT,
     observations: (shot['observations'] as string | null) ?? '',
   };

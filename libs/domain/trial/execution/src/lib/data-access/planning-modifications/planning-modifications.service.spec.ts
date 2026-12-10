@@ -255,7 +255,7 @@ describe('PlanningModificationsService', () => {
 
   it('applies draft planning changes via POST to changes/apply endpoint', async () => {
     const payload = {
-      changes: [{ id: 'ch-1', requiresApproval: false, requestClient: false }],
+      changes: [{ id: 'ch-1', requiresApproval: false, requestedByClient: false }],
     };
 
     const promise = service.applyChanges('trial-1', payload, 'center-1');
@@ -265,10 +265,10 @@ describe('PlanningModificationsService', () => {
     );
     expect(req.request.method).toBe('POST');
     expect(req.request.body).toEqual(payload);
-    req.flush([{ id: 'ch-1', status: 'ACCEPTED', requiresApproval: false, requestClient: false }]);
+    req.flush([{ id: 'ch-1', status: 'ACCEPTED', requiresApproval: false, requestedByClient: false }]);
 
     await expect(promise).resolves.toEqual([
-      { id: 'ch-1', status: 'ACCEPTED', requiresApproval: false, requestClient: false },
+      { id: 'ch-1', status: 'ACCEPTED', requiresApproval: false, requestedByClient: false },
     ]);
   });
 });

@@ -1,7 +1,7 @@
 ---
 name: execution-domain-expert
-version: 1.5.0
-last-updated: 2026-11-13
+version: 1.5.1
+last-updated: 2026-12-03
 description: Expert in the INTAQALAB execution domain, widgets, shot selectors, stores, API integration, and lifecycle.
 ---
 
@@ -119,7 +119,7 @@ All Execution Grid widgets extend `BaseFormWidgetComponent`:
 
 - **Automatic Registration:** `BaseFormWidgetComponent` registers with `WidgetStateService` on init and unregisters on destroy.
 - **Initial Fetch:** On initialization, the widget auto-selects active series/shots and executes the GET request to populate initial data.
-- **Value-Based Dirty Tracking:** Never rely on sticky `form().dirty()`. Use `createDirtyTracker` + `deepEqual` from `@intaqalab/utils` comparing editable form fields against the baseline snapshot.
+- **Dirty Tracking:** Never rely on sticky `form().dirty()`. Use `createDirtyTracker` + `deepEqual` from `@intaqalab/utils` to compare editable fields with saved snapshot. Add `createDirtyFlag()` when save intent is independent of value comparison (for example, backend-loaded initial values that must be explicitly persisted once). Combine with `isDirty = computed(() => tracker.isDirty() || dirtyFlag.isDirty())`; call `markClean()` only after successful save/reset, and `markDirty()` when explicit persistence becomes required. Do not use the flag as a replacement for value tracking.
 - **Form Touch Directive (`FormTouchDirective`):** Use `intaFormTouch` on host containers to capture real user `focusout` events rather than programmatic patches.
 - **Selection Race Condition Guard (`createSelectionGuard`):** Discard stale responses when rapidly switching series/shots during in-flight GET requests.
 - **Save Execution (`saveForm`):** Parent header triggers `WidgetStateService.saveAllDirtyForms()`, running `saveForm()` across all dirty widgets concurrently (`Promise.all`). Each widget awaits the HTTP mutation, syncs its baseline snapshot on success, and rethrows on error.
@@ -127,6 +127,9 @@ All Execution Grid widgets extend `BaseFormWidgetComponent`:
   - `withGeneralData` in `ExecutionStore` tracks a `Set<WidgetId>` (`autonomousWidgets`, initialized with `DEFAULT_AUTONOMOUS_WIDGETS = [WidgetId.SEGUIMIENTO]`) and exposes `registerAutonomousWidget(widgetId)`, `unregisterAutonomousWidget(widgetId)`, and `isWidgetAutonomous(widgetId)`.
   - Widgets that must NOT auto-refresh or reset their local state when `GET /execution/state` returns a new `updatedAt` declare `protected override readonly autonomousWidgetType = WidgetId.<ID>;` in their `BaseFormWidgetComponent` subclass (e.g., `SeguimientoWidget` with `WidgetId.SEGUIMIENTO`).
   - `BaseFormWidgetComponent` automatically registers/unregisters `autonomousWidgetType` in `ExecutionStore` during its lifecycle, and `withGeneralData` / widget effects check `store.isWidgetAutonomous(widgetId)` before triggering `updatedAt`-driven refreshes.
+  - **Reactive refresh on `GET /state.updatedAt`:** `ExecutionStore.executionState()` emits only when `updatedAt` changes. Non-autonomous widgets that need refreshed shot data should observe this signal in an `effect()`, seed the first `{ fireTrialId, updatedAt }` as baseline, and refresh only on later changes for the same trial. Resolve current selected series/shot when refresh starts; protect async responses with selection/trial/request guards.
+  - Distinguish active-shot changes from same-shot refresh: active-shot changes use normal full shot hydration. Same-shot recalculation refreshes must merge only fields owned by that refresh. For JLT MAO, update `remote.calibryResult` and `remote.calibryCalculation` metadata from `ShotJltMaoService.fetchShotJltMao()` while preserving `jltMaoData`, editable signals, dirty snapshot, and status/error signals. Never call broad `resetForm()` or `applyShotJltMaoResponse()` for this targeted refresh; that would erase unrelated edits or leave Calibry status stale.
+  - Widgets that intentionally manage their own polling/state remain autonomous via `autonomousWidgetType`; do not add duplicate polling or bypass this opt-out.
 
 ## 📝 Observation Textareas (Mandatory)
 

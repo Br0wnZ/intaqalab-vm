@@ -540,8 +540,8 @@ describe('ShootingConditionsComponent', () => {
           targetMaterialId: '',
           targetDimensionsId: '',
           targetThicknessId: '',
-          distance: 0,
-          targetInclination: 0,
+          distance: null,
+          targetInclination: null,
         };
         expect(structuredClone(component.getFormValues())).toEqual(
           originalValues.map((serie, serieIdx) => ({
@@ -559,8 +559,8 @@ describe('ShootingConditionsComponent', () => {
                 targetMaterialId: '',
                 targetDimensionsId: '',
                 targetThicknessId: '',
-                distance: 0,
-                targetInclination: 0,
+                distance: null,
+                targetInclination: null,
               }),
             ]),
           }),

@@ -14,9 +14,13 @@ import { TranslatePipe } from '@ngx-translate/core';
 
 import type { JltStatus } from '../../../+state/execution.store';
 import { ExecutionStore } from '../../../+state/execution.store';
+import { EquipmentPlanningService } from '../../../services/equipment-planning.service';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import type { WidgetFormState } from '../../models/execution-grid.models';
 import { WidgetStateService } from '../../services/widget-state.service';
+import { collectPlannedMeasureIds, resolvePlannedEquipmentTags } from '../../utils/equipment-planning.utils';
+import { injectWidgets } from '../../utils/inject-widgets';
+import { resolveWidgetsByMeasurements } from '../../utils/widget-measures-filter';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { mapPlanningSeriesToOptions } from '../utils/selection-options';
 
@@ -196,7 +200,7 @@ import { mapPlanningSeriesToOptions } from '../utils/selection-options';
               <button mat-flat-button color="primary" [disabled]="!canSelectShot()" (click)="selectCurrentShot()">
                 {{ 'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_JLT.SELECT_SHOT' | translate }}
               </button>
-              <button mat-flat-button [disabled]="!canExecuteActions() || !isAllReady()" (click)="fireSelectedShot()">
+              <button mat-flat-button [disabled]="!canFireShot()" (click)="fireSelectedShot()">
                 {{ 'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_JLT.FIRE' | translate }}
               </button>
             </div>
@@ -229,6 +233,7 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
   override readonly widgetStateService = inject(WidgetStateService);
   readonly #executionStore = inject(ExecutionStore);
   readonly #trialShots = injectTrialShots();
+  readonly #equipmentPlanning = inject(EquipmentPlanningService);
 
   // 🔄 Selectores (estado LOCAL desacoplado, inicializado desde store)
   readonly selectedSerie = linkedSignal(() => this.#executionStore.activeSerieId());
@@ -298,11 +303,40 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
   // 📥 Inputs JLT
   readonly jltStatus = this.#executionStore.jltStatus;
 
-  // ⚙️ Outputs Unidades Técnicas (Simulados - vendrían del store global)
-  readonly techUnits = this.#executionStore.techUnits;
+  // ⚙️ Unidades técnicas planificadas para la serie seleccionada.
+  readonly #plannedTechProfiles = computed(() => {
+    const response = this.#equipmentPlanning.trialMeasuresResource.value();
+    const serieId = this.resolvedSerieId();
+    const plannedSerie = response?.series.find((serie) => serie.seriesId === serieId);
+    if (!plannedSerie) {
+      return new Set<string>();
+    }
+
+    const plannedMeasureIds = collectPlannedMeasureIds({ series: [plannedSerie] });
+    const plannedTags = new Set(resolvePlannedEquipmentTags(plannedMeasureIds, this.#equipmentPlanning.catalog()));
+    return new Set(
+      resolveWidgetsByMeasurements(
+        injectWidgets().filter((widget) => widget.techProfile !== undefined),
+        plannedTags,
+      ).flatMap((widget) => (widget.techProfile ? [widget.techProfile] : [])),
+    );
+  });
+
+  readonly techUnits = computed(() =>
+    this.#executionStore.techUnits().filter((unit) => this.#plannedTechProfiles().has(unit.id)),
+  );
 
   // 🏁 Computed: ¿Está todo preparado?
-  readonly isAllReady = this.#executionStore.isReadyForExecution;
+  readonly isAllReady = computed(() => {
+    const jlt = this.#executionStore.jltStatus();
+    return (
+      this.#equipmentPlanning.trialMeasuresResource.hasValue() &&
+      jlt.sanitary &&
+      jlt.security &&
+      jlt.boat &&
+      this.techUnits().every((unit) => unit.ready)
+    );
+  });
   readonly isLoading = this.#executionStore.isLoadingJltPreparation;
 
   readonly fireTrialId = this.#executionStore.fireTrialId;
@@ -314,6 +348,13 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
   readonly canExecuteActions = computed(
     () => !!this.fireTrialId() && !!this.resolvedSerieId() && !!this.resolvedShotId(),
   );
+
+  readonly canFireShot = computed(() => {
+    const executionStatus = this.#executionStore.executionState()?.status;
+    const executionInProgress = executionStatus === 'ACTIVE' || executionStatus === 'IN_PROGRESS';
+
+    return executionInProgress && this.canExecuteActions() && this.isAllReady();
+  });
 
   readonly canSelectShot = computed(
     () => this.canExecuteActions() && !this.#executionStore.isLoadingJltPreparation() && this.isAllReady(),
@@ -402,7 +443,7 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
 
   fireSelectedShot(): void {
     const trialId = this.fireTrialId();
-    if (!trialId) {
+    if (!trialId || !this.canFireShot()) {
       return;
     }
     this.#executionStore.fireJltShot(trialId);

@@ -264,7 +264,7 @@ describe('PlanningModificationsStore', () => {
       newValue: '22',
       status: 'DRAFT',
       requiresApproval: false,
-      requestClient: false,
+      requestedByClient: false,
       createdBy: 'u1',
       createdAt: '2026-11-20T10:00:00Z',
       decidedBy: null,
@@ -278,7 +278,7 @@ describe('PlanningModificationsStore', () => {
 
     expect(mockService.applyChanges).toHaveBeenCalledWith(
       'trial-1',
-      { changes: [{ id: 'ch-1', requiresApproval: false, requestClient: false }] },
+      { changes: [{ id: 'ch-1', requiresApproval: false, requestedByClient: false }] },
       'center-1',
     );
     expect(result).toHaveLength(1);
@@ -303,7 +303,7 @@ describe('PlanningModificationsStore', () => {
       newValue: 'B',
       status: 'DRAFT',
       requiresApproval: true,
-      requestClient: false,
+      requestedByClient: false,
       createdBy: 'u1',
       createdAt: '2026-11-20T10:00:00Z',
       decidedBy: null,
@@ -322,7 +322,7 @@ describe('PlanningModificationsStore', () => {
     });
     expect(mockService.applyChanges).toHaveBeenCalledWith(
       'trial-1',
-      { changes: [{ id: 'ch-2', requiresApproval: true, requestClient: false }] },
+      { changes: [{ id: 'ch-2', requiresApproval: true, requestedByClient: false }] },
       'center-1',
     );
     expect(mockService.reloadChanges).toHaveBeenCalledTimes(1);

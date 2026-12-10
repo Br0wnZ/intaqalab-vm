@@ -46,29 +46,31 @@ export function readStringOrNumber(value: unknown): string | null {
 /**
  * Reads an ID that may be provided as:
  * - A direct string: "123"
+ * - A direct number: 123
  * - A nested object: { id: "123" }
+ * - A nested numeric object: { id: 123 }
  * - A double-nested object: { id: { value: "123" } }
  * - A value-wrapped object: { value: "123" }
  */
 export function readNestedId(value: unknown): string | null {
-  const directStr = readString(value);
-  if (directStr !== null) return directStr;
+  const directId = readStringOrNumber(value);
+  if (directId !== null) return directId;
 
   const rec = readRecord(value);
   if (!rec) return null;
 
-  if ('value' in rec && typeof rec['value'] === 'string') {
-    const val = readString(rec['value']);
+  if ('value' in rec) {
+    const val = readStringOrNumber(rec['value']);
     if (val !== null) return val;
   }
 
   if ('id' in rec) {
     const idVal = rec['id'];
-    const idStr = readString(idVal);
+    const idStr = readStringOrNumber(idVal);
     if (idStr !== null) return idStr;
     const idRec = readRecord(idVal);
     if (idRec && 'value' in idRec) {
-      const nestedVal = readString(idRec['value']);
+      const nestedVal = readStringOrNumber(idRec['value']);
       if (nestedVal !== null) return nestedVal;
     }
   }

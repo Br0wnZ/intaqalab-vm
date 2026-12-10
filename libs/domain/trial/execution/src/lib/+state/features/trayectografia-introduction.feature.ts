@@ -2,7 +2,7 @@ import { computed, inject } from '@angular/core';
 import { patchState, signalStoreFeature, withComputed, withMethods, withState } from '@ngrx/signals';
 
 import { ShotTrajectographyService } from '../../data-access';
-import type { ShotTrajectographyRequest } from '../../execution/models/shot-trajectography.models';
+import type { ShotTrajectography, ShotTrajectographyRequest } from '../../execution/models/shot-trajectography.models';
 import { mapRemoteToTrayectografiaState } from '../../execution/widgets/trayectografia-introduction/trayectografia-introduction.mapper';
 import type {
   TrayectografiaFuncionamientosState,
@@ -13,9 +13,11 @@ import type {
 
 interface TrayectografiaIntroductionSlice {
   trayectografiaIntroduction: TrayectografiaIntroductionState;
+  trayectografiaEquipmentDrafts: Record<string, { draft: ShotTrajectography; baseline: ShotTrajectography | null }>;
 }
 
 const initialState: TrayectografiaIntroductionSlice = {
+  trayectografiaEquipmentDrafts: {},
   trayectografiaIntroduction: {
     serie: null,
     disparo: null,
@@ -143,6 +145,37 @@ export function withTrayectografiaIntroduction() {
           trayectografiaIntroduction: {
             ...state.trayectografiaIntroduction,
             trazas: { ...state.trayectografiaIntroduction.trazas, ...updates },
+          },
+        }));
+      },
+      cacheTrayectografiaEquipmentDraft(key: string, remote: ShotTrajectography): void {
+        patchState(store, (state) => {
+          const current = state.trayectografiaEquipmentDrafts[key];
+          if (current?.baseline !== null && current?.baseline !== undefined) return {};
+          return {
+            trayectografiaEquipmentDrafts: {
+              ...state.trayectografiaEquipmentDrafts,
+              [key]: { draft: current?.draft ?? structuredClone(remote), baseline: structuredClone(remote) },
+            },
+          };
+        });
+      },
+      updateTrayectografiaEquipmentDraft(key: string, draft: ShotTrajectography): void {
+        patchState(store, (state) => ({
+          trayectografiaEquipmentDrafts: {
+            ...state.trayectografiaEquipmentDrafts,
+            [key]: {
+              draft: structuredClone(draft),
+              baseline: state.trayectografiaEquipmentDrafts[key]?.baseline ?? null,
+            },
+          },
+        }));
+      },
+      saveTrayectografiaEquipmentDraft(key: string, saved: ShotTrajectography): void {
+        patchState(store, (state) => ({
+          trayectografiaEquipmentDrafts: {
+            ...state.trayectografiaEquipmentDrafts,
+            [key]: { draft: structuredClone(saved), baseline: structuredClone(saved) },
           },
         }));
       },
