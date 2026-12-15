@@ -121,7 +121,8 @@ export const mapRemoteToManometerState = (
   }
 
   return {
-    manometro: data.pressureGaugeId === null || data.pressureGaugeId === undefined ? null : String(data.pressureGaugeId),
+    manometro:
+      data.pressureGaugeId === null || data.pressureGaugeId === undefined ? null : String(data.pressureGaugeId),
     curveId: data.curveId === null || data.curveId === undefined ? null : String(data.curveId),
     crusher: data.crusherId === null || data.crusherId === undefined ? null : String(data.crusherId),
     micrometroPalpador: data.probeId === null || data.probeId === undefined ? null : String(data.probeId),
@@ -176,23 +177,41 @@ export const buildShotManometerPressureData = (params: {
 });
 
 export const buildShotManometerPressuresRequest = (entries: ShotManometerPressures[]): ShotManometerPressuresRequest =>
-  entries.map(({ pressureGaugeId, curveId, crusherId, probeId, h1, h1Unit, h2, h2Unit, h3, h3Unit, h4, h4Unit, h5, h5Unit, observations }) => ({
-    pressureGaugeId: pressureGaugeId ?? null,
-    curveId: curveId ?? null,
-    crusherId: crusherId ?? null,
-    probeId: probeId ?? null,
-    h1: h1 ?? null,
-    h1Unit: h1Unit ?? DistanceUnitEnum.UM,
-    h2: h2 ?? null,
-    h2Unit: h2Unit ?? DistanceUnitEnum.UM,
-    h3: h3 ?? null,
-    h3Unit: h3Unit ?? DistanceUnitEnum.UM,
-    h4: h4 ?? null,
-    h4Unit: h4Unit ?? DistanceUnitEnum.UM,
-    h5: h5 ?? null,
-    h5Unit: h5Unit ?? DistanceUnitEnum.UM,
-    observations: observations ?? null,
-  }));
+  entries.map(
+    ({
+      pressureGaugeId,
+      curveId,
+      crusherId,
+      probeId,
+      h1,
+      h1Unit,
+      h2,
+      h2Unit,
+      h3,
+      h3Unit,
+      h4,
+      h4Unit,
+      h5,
+      h5Unit,
+      observations,
+    }) => ({
+      pressureGaugeId: pressureGaugeId ?? null,
+      curveId: curveId ?? null,
+      crusherId: crusherId ?? null,
+      probeId: probeId ?? null,
+      h1: h1 ?? null,
+      h1Unit: h1Unit ?? DistanceUnitEnum.UM,
+      h2: h2 ?? null,
+      h2Unit: h2Unit ?? DistanceUnitEnum.UM,
+      h3: h3 ?? null,
+      h3Unit: h3Unit ?? DistanceUnitEnum.UM,
+      h4: h4 ?? null,
+      h4Unit: h4Unit ?? DistanceUnitEnum.UM,
+      h5: h5 ?? null,
+      h5Unit: h5Unit ?? DistanceUnitEnum.UM,
+      observations: observations ?? null,
+    }),
+  );
 
 export function parseEquipmentId(value: string | null): number | null {
   if (!value) return null;

@@ -27,18 +27,21 @@ describe('Calibry execution routes', () => {
   it.each(['CET_SEG_VEL', 'CET_MAO', 'CET_PRES_MAN'] as const)(
     'returns a one-element array for procedure %s',
     async (procedure) => {
-    const response = await fetch(`${baseUrl}/route-${procedure}/execution/calibry-calculation?procedure=${procedure}`, {
-      method: 'POST',
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual([
-      {
-        procedure,
-        status: 'UP_TO_DATE',
-        calculatedAt: expect.any(String),
-        error: null,
-      },
-    ]);
+      const response = await fetch(
+        `${baseUrl}/route-${procedure}/execution/calibry-calculation?procedure=${procedure}`,
+        {
+          method: 'POST',
+        },
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([
+        {
+          procedure,
+          status: 'UP_TO_DATE',
+          calculatedAt: expect.any(String),
+          error: null,
+        },
+      ]);
     },
   );
 

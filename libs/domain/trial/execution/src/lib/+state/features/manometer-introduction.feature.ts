@@ -1,5 +1,5 @@
-import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
 import { DistanceUnitEnum, PressureUnitEnum } from '@intaqalab/models';
+import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
 
 import type { ManometerIntroductionState } from '../execution-state.models';
 
@@ -81,14 +81,13 @@ export function withManometerIntroduction() {
       upsertManometerPressure(entry: ManometerIntroductionState['manometerPressures'][number]): void {
         patchState(store, (state) => {
           const currentEntries = state.manometerIntroduction.manometerPressures;
-          const entryIndex = currentEntries.findIndex(
-            (currentEntry) =>
-              (entry.pressureGaugeId !== null && entry.pressureGaugeId !== undefined
-                ? currentEntry.pressureGaugeId === entry.pressureGaugeId
-                : (currentEntry.pressureGaugeId === null || currentEntry.pressureGaugeId === undefined) &&
-                  currentEntry.curveId === entry.curveId &&
-                  currentEntry.crusherId === entry.crusherId &&
-                  currentEntry.probeId === entry.probeId),
+          const entryIndex = currentEntries.findIndex((currentEntry) =>
+            entry.pressureGaugeId !== null && entry.pressureGaugeId !== undefined
+              ? currentEntry.pressureGaugeId === entry.pressureGaugeId
+              : (currentEntry.pressureGaugeId === null || currentEntry.pressureGaugeId === undefined) &&
+                currentEntry.curveId === entry.curveId &&
+                currentEntry.crusherId === entry.crusherId &&
+                currentEntry.probeId === entry.probeId,
           );
           const nextEntries = [...currentEntries];
 

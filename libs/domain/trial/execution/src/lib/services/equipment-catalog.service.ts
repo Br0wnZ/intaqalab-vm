@@ -44,18 +44,15 @@ export class EquipmentCatalogService {
     }
 
     const request$ = this.#httpClient
-      .get<EquipmentItemsApiResponse>(
-        planningUrl(this.#planningUrl, 'equipment', 'items'),
-        {
-          params: {
-            categoryId: category,
-            status: 'IN_USE',
-            ...(category === EquipmentTypeEnum.DOPPLER_RADAR || category === EquipmentTypeEnum.BALANCE
-              ? { itemType: ['STANDARD'] }
-              : {}),
-          },
+      .get<EquipmentItemsApiResponse>(planningUrl(this.#planningUrl, 'equipment', 'items'), {
+        params: {
+          categoryId: category,
+          status: 'IN_USE',
+          ...(category === EquipmentTypeEnum.DOPPLER_RADAR || category === EquipmentTypeEnum.BALANCE
+            ? { itemType: ['STANDARD'] }
+            : {}),
         },
-      )
+      })
       .pipe(
         map((response) =>
           (response.items ?? []).flatMap((item) => {

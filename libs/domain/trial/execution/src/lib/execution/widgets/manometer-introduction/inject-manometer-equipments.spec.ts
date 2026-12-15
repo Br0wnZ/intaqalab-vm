@@ -52,7 +52,10 @@ describe('injectManometerEquipments', () => {
     });
 
     const options = TestBed.runInInjectionContext(() =>
-      injectManometerEquipments(() => 'series-a', () => 'shot-a'),
+      injectManometerEquipments(
+        () => 'series-a',
+        () => 'shot-a',
+      ),
     );
 
     await vi.waitFor(() => {
@@ -96,7 +99,10 @@ describe('injectManometerEquipments', () => {
     });
 
     const options = TestBed.runInInjectionContext(() =>
-      injectManometerEquipments(() => 'series-a', () => 'shot-a'),
+      injectManometerEquipments(
+        () => 'series-a',
+        () => 'shot-a',
+      ),
     );
 
     await vi.waitFor(() => {

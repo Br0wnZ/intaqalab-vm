@@ -168,7 +168,7 @@ export interface DataFormModel {
       <!-- Divider -->
       <div class=""></div>
 
-      <div class="flex items-center gap-2 text-xs" role="status">
+      <div role="status" class="flex items-center gap-2 text-xs">
         <span class="rounded-full px-2.5 py-0.5 font-semibold" [class]="calibryStatusClass()">
           {{ calibryStatusLabel() | translate }}
         </span>
@@ -247,16 +247,16 @@ export interface DataFormModel {
             <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
               <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.PRESION_LABEL' | translate }}</mat-label>
               <input
-                [id]="widgetId() + '-pressure-output'"
                 matInput
                 readonly
                 class="tabular-nums italic text-slate-400"
+                [id]="widgetId() + '-pressure-output'"
                 [value]="presionDisplay()"
               />
               <mat-select
-                [id]="widgetId() + '-pressure-unit'"
                 matSuffix
                 class="pr-4"
+                [id]="widgetId() + '-pressure-unit'"
                 [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.PRESION_LABEL' | translate"
                 [value]="pressureDisplayUnit()"
                 (selectionChange)="onPressureDisplayUnitChanged($event.value)"
@@ -274,19 +274,19 @@ export interface DataFormModel {
             <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
               <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H1_LABEL' | translate }}</mat-label>
               <input
-                [id]="widgetId() + '-height-1'"
                 matInput
                 libNoNegativeValues
                 libLocalDecimal
                 inputmode="decimal"
+                [id]="widgetId() + '-height-1'"
                 [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H_PLACEHOLDER' | translate"
                 [value]="h1Numeric()"
                 (input)="onHeightInput('h1', $event)"
               />
               <mat-select
-                [id]="widgetId() + '-height-1-unit'"
                 matSuffix
                 class="pr-4"
+                [id]="widgetId() + '-height-1-unit'"
                 [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H1_LABEL' | translate"
                 [value]="h1Field()?.unit ?? distanceUnitEnum.UM"
                 (selectionChange)="onHeightUnitChanged('h1', $event.value)"
@@ -301,19 +301,19 @@ export interface DataFormModel {
             <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
               <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H2_LABEL' | translate }}</mat-label>
               <input
-                [id]="widgetId() + '-height-2'"
                 matInput
                 libNoNegativeValues
                 libLocalDecimal
                 inputmode="decimal"
+                [id]="widgetId() + '-height-2'"
                 [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H_PLACEHOLDER' | translate"
                 [value]="h2Numeric()"
                 (input)="onHeightInput('h2', $event)"
               />
               <mat-select
-                [id]="widgetId() + '-height-2-unit'"
                 matSuffix
                 class="pr-4"
+                [id]="widgetId() + '-height-2-unit'"
                 [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H2_LABEL' | translate"
                 [value]="h2Field()?.unit ?? distanceUnitEnum.UM"
                 (selectionChange)="onHeightUnitChanged('h2', $event.value)"
@@ -328,19 +328,19 @@ export interface DataFormModel {
             <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
               <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H3_LABEL' | translate }}</mat-label>
               <input
-                [id]="widgetId() + '-height-3'"
                 matInput
                 libNoNegativeValues
                 libLocalDecimal
                 inputmode="decimal"
+                [id]="widgetId() + '-height-3'"
                 [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H_PLACEHOLDER' | translate"
                 [value]="h3Numeric()"
                 (input)="onHeightInput('h3', $event)"
               />
               <mat-select
-                [id]="widgetId() + '-height-3-unit'"
                 matSuffix
                 class="pr-4"
+                [id]="widgetId() + '-height-3-unit'"
                 [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H3_LABEL' | translate"
                 [value]="h3Field()?.unit ?? distanceUnitEnum.UM"
                 (selectionChange)="onHeightUnitChanged('h3', $event.value)"
@@ -355,19 +355,19 @@ export interface DataFormModel {
             <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
               <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H4_LABEL' | translate }}</mat-label>
               <input
-                [id]="widgetId() + '-height-4'"
                 matInput
                 libNoNegativeValues
                 libLocalDecimal
                 inputmode="decimal"
+                [id]="widgetId() + '-height-4'"
                 [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H_PLACEHOLDER' | translate"
                 [value]="h4Numeric()"
                 (input)="onHeightInput('h4', $event)"
               />
               <mat-select
-                [id]="widgetId() + '-height-4-unit'"
                 matSuffix
                 class="pr-4"
+                [id]="widgetId() + '-height-4-unit'"
                 [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H4_LABEL' | translate"
                 [value]="h4Field()?.unit ?? distanceUnitEnum.UM"
                 (selectionChange)="onHeightUnitChanged('h4', $event.value)"
@@ -382,19 +382,19 @@ export interface DataFormModel {
             <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
               <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H5_LABEL' | translate }}</mat-label>
               <input
-                [id]="widgetId() + '-height-5'"
                 matInput
                 libNoNegativeValues
                 libLocalDecimal
                 inputmode="decimal"
+                [id]="widgetId() + '-height-5'"
                 [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H_PLACEHOLDER' | translate"
                 [value]="h5Numeric()"
                 (input)="onHeightInput('h5', $event)"
               />
               <mat-select
-                [id]="widgetId() + '-height-5-unit'"
                 matSuffix
                 class="pr-4"
+                [id]="widgetId() + '-height-5-unit'"
                 [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.H5_LABEL' | translate"
                 [value]="h5Field()?.unit ?? distanceUnitEnum.UM"
                 (selectionChange)="onHeightUnitChanged('h5', $event.value)"
@@ -411,16 +411,16 @@ export interface DataFormModel {
                 {{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.ALTURA_MEDIA_LABEL' | translate }}
               </mat-label>
               <input
-                [id]="widgetId() + '-average-height'"
                 matInput
                 readonly
                 class="tabular-nums italic text-slate-400"
+                [id]="widgetId() + '-average-height'"
                 [value]="alturaMediaDisplay()"
               />
               <mat-select
-                [id]="widgetId() + '-average-height-unit'"
                 matSuffix
                 class="pr-4"
+                [id]="widgetId() + '-average-height-unit'"
                 [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.ALTURA_MEDIA_LABEL' | translate"
                 [value]="averageHeightDisplayUnit()"
                 (selectionChange)="onAverageHeightDisplayUnitChanged($event.value)"
@@ -437,10 +437,10 @@ export interface DataFormModel {
         <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-70 my-6">
           <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.OBSERVACIONES_LABEL' | translate }}</mat-label>
           <textarea
-            [id]="widgetId() + '-observations'"
             matInput
             rows="4"
             class="!resize-none"
+            [id]="widgetId() + '-observations'"
             [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.OBSERVACIONES_PLACEHOLDER' | translate"
             [value]="observacionesField() ?? ''"
             (input)="onObservacionesInput($event)"
@@ -556,7 +556,8 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
     }
   });
   protected readonly calibryError = computed(
-    () => this.calibryRequest()?.error ?? this.#store.manometerIntroduction().calibryCalculation?.error?.message ?? null,
+    () =>
+      this.calibryRequest()?.error ?? this.#store.manometerIntroduction().calibryCalculation?.error?.message ?? null,
   );
 
   // ── Estado del disparo ─────────────────────────────────────────────────────
@@ -589,8 +590,9 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
     const { serie, disparo } = this.selectorFormModel();
     if (!serie || !disparo) return false;
     return (
-      this.#store.executionProgress()?.series
-        .find((progressSerie) => progressSerie.seriesId === serie)
+      this.#store
+        .executionProgress()
+        ?.series.find((progressSerie) => progressSerie.seriesId === serie)
         ?.shots.find((shot) => shot.shotId === disparo)?.status === 'FIRED'
     );
   });
@@ -636,7 +638,11 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
 
   protected readonly alturaMediaDisplay = computed(() => {
     const state = this.#store.manometerIntroduction();
-    const converted = convertDistanceValue(state.averageHeight, state.averageHeightUnit, this.averageHeightDisplayUnit());
+    const converted = convertDistanceValue(
+      state.averageHeight,
+      state.averageHeightUnit,
+      this.averageHeightDisplayUnit(),
+    );
     return converted !== null ? formatPreciseNumber(converted, this.#locale()) : '—';
   });
 
@@ -999,11 +1005,13 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
     });
     const hasProgressiveData = Boolean(
       manometro ||
-        curveId ||
-        crusher ||
-        micrometroPalpador ||
-        this.observacionesField() ||
-        [this.h1Field(), this.h2Field(), this.h3Field(), this.h4Field(), this.h5Field()].some((field) => parseNum(field) !== null),
+      curveId ||
+      crusher ||
+      micrometroPalpador ||
+      this.observacionesField() ||
+      [this.h1Field(), this.h2Field(), this.h3Field(), this.h4Field(), this.h5Field()].some(
+        (field) => parseNum(field) !== null,
+      ),
     );
     if (hasProgressiveData) this.#store.upsertManometerPressure(entry);
     this.#store.updateManometerIntroduction(mapRemoteToManometerState({ manometerPressuresData: [entry] }, manometro));

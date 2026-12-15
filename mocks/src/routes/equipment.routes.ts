@@ -1,6 +1,9 @@
 import { Router } from 'express';
 
-import { getEquipmentDenominationsDispatcher, getEquipmentItemsDispatcher } from '../fixtures/equipment/equipment-dispatcher';
+import {
+  getEquipmentDenominationsDispatcher,
+  getEquipmentItemsDispatcher,
+} from '../fixtures/equipment/equipment-dispatcher';
 
 export const equipmentRouter = Router({ mergeParams: true });
 

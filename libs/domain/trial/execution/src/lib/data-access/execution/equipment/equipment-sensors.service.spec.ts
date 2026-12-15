@@ -28,8 +28,8 @@ describe('EquipmentSensorsService', () => {
   it('loads sensors using relative Planning URL and lets centerInterceptor add center path', async () => {
     const result = service.loadSensors(21805);
     TestBed.tick();
-    const request = http.expectOne((candidate) =>
-      candidate.url.endsWith('/equipment/items/21805/sensors') && !candidate.url.includes('/centers/'),
+    const request = http.expectOne(
+      (candidate) => candidate.url.endsWith('/equipment/items/21805/sensors') && !candidate.url.includes('/centers/'),
     );
 
     expect(request.request.method).toBe('GET');

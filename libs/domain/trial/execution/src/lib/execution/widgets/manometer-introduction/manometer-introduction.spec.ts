@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-empty-function */
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import type { Provider } from '@angular/core';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -9,16 +9,20 @@ import { MatSelectHarness } from '@angular/material/select/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { PlanningSeriesService } from '@intaqalab/data-access-planning';
 import { DistanceUnitEnum, PressureUnitEnum, type TrialCreateModifyForm, TrialStatus } from '@intaqalab/models';
+import { type AppLocale, LOCALE_SIGNAL } from '@intaqalab/utils';
 import { patchState } from '@ngrx/signals';
 import { unprotected } from '@ngrx/signals/testing';
 import { provideTranslateService } from '@ngx-translate/core';
-import { type AppLocale, LOCALE_SIGNAL } from '@intaqalab/utils';
 import { render, screen } from '@testing-library/angular';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ExecutionStore } from '../../../+state/execution.store';
-import { EquipmentSensorsService, EquipmentSelectionService, ShotManometerPressuresService } from '../../../data-access';
+import {
+  EquipmentSelectionService,
+  EquipmentSensorsService,
+  ShotManometerPressuresService,
+} from '../../../data-access';
 import { ExecutionService } from '../../../services/execution.service';
 import { EquipmentMeasurementGroupEnum, EquipmentTypeEnum } from '../../models';
 import type { ShotManometerPressuresResponse } from '../../models/shot-manometer-pressures.models';
@@ -288,12 +292,12 @@ describe('ManometerIntroduction', () => {
     const { fixture } = await renderWidget();
     const store = TestBed.inject(ExecutionStore);
     const service = TestBed.inject(ShotManometerPressuresService);
-    const updateSpy = vi.spyOn(service, 'updateShotManometerPressures').mockImplementation(
-      async (_fireTrialId, _seriesId, _shotId, body) => ({
+    const updateSpy = vi
+      .spyOn(service, 'updateShotManometerPressures')
+      .mockImplementation(async (_fireTrialId, _seriesId, _shotId, body) => ({
         calibryCalculation: { status: 'PENDING' },
         manometerPressuresData: body,
-      }),
-    );
+      }));
     store.setFireTrialId('trial-123');
     await setShotProgress(store, 'series-a', 'shot-a', 'FIRED', { serie: 'series-a', disparo: 'shot-a' });
     store.setManometerPressures([
@@ -366,34 +370,37 @@ describe('ManometerIntroduction', () => {
       averageMillimeters: '4.8123',
       pressureBar: '2,605.25',
     },
-  ] as const)('displays Calibry outputs using $locale and selected units without recalculating them', async (values) => {
-    const { fixture } = await renderWidget('test-widget', [
-      { provide: LOCALE_SIGNAL, useValue: signal<AppLocale>(values.locale) },
-    ]);
-    const store = TestBed.inject(ExecutionStore);
-    store.updateManometerIntroduction({
-      averageHeight: 4.8123,
-      averageHeightUnit: DistanceUnitEnum.MM,
-      presion: 2605.25,
-      presionUnit: PressureUnitEnum.BAR,
-    });
+  ] as const)(
+    'displays Calibry outputs using $locale and selected units without recalculating them',
+    async (values) => {
+      const { fixture } = await renderWidget('test-widget', [
+        { provide: LOCALE_SIGNAL, useValue: signal<AppLocale>(values.locale) },
+      ]);
+      const store = TestBed.inject(ExecutionStore);
+      store.updateManometerIntroduction({
+        averageHeight: 4.8123,
+        averageHeightUnit: DistanceUnitEnum.MM,
+        presion: 2605.25,
+        presionUnit: PressureUnitEnum.BAR,
+      });
 
-    expect(fixture.componentInstance['alturaMediaDisplay']()).toBe(values.averageMicrometers);
-    expect(fixture.componentInstance['averageHeightDisplayUnit']()).toBe(DistanceUnitEnum.UM);
-    expect(fixture.componentInstance['presionDisplay']()).toBe(values.pressureMpa);
-    expect(fixture.componentInstance['isDirty']()).toBe(false);
+      expect(fixture.componentInstance['alturaMediaDisplay']()).toBe(values.averageMicrometers);
+      expect(fixture.componentInstance['averageHeightDisplayUnit']()).toBe(DistanceUnitEnum.UM);
+      expect(fixture.componentInstance['presionDisplay']()).toBe(values.pressureMpa);
+      expect(fixture.componentInstance['isDirty']()).toBe(false);
 
-    fixture.componentInstance.onAverageHeightDisplayUnitChanged(DistanceUnitEnum.MM);
-    fixture.componentInstance.onPressureDisplayUnitChanged(PressureUnitEnum.BAR);
-    expect(fixture.componentInstance['alturaMediaDisplay']()).toBe(values.averageMillimeters);
-    expect(fixture.componentInstance['presionDisplay']()).toBe(values.pressureBar);
-    expect(store.manometerIntroduction().averageHeight).toBe(4.8123);
-    expect(store.manometerIntroduction().presion).toBe(2605.25);
-    expect(fixture.componentInstance['isDirty']()).toBe(false);
+      fixture.componentInstance.onAverageHeightDisplayUnitChanged(DistanceUnitEnum.MM);
+      fixture.componentInstance.onPressureDisplayUnitChanged(PressureUnitEnum.BAR);
+      expect(fixture.componentInstance['alturaMediaDisplay']()).toBe(values.averageMillimeters);
+      expect(fixture.componentInstance['presionDisplay']()).toBe(values.pressureBar);
+      expect(store.manometerIntroduction().averageHeight).toBe(4.8123);
+      expect(store.manometerIntroduction().presion).toBe(2605.25);
+      expect(fixture.componentInstance['isDirty']()).toBe(false);
 
-    store.updateManometerIntroduction({ averageHeight: null });
-    expect(fixture.componentInstance['alturaMediaDisplay']()).toBe('—');
-  });
+      store.updateManometerIntroduction({ averageHeight: null });
+      expect(fixture.componentInstance['alturaMediaDisplay']()).toBe('—');
+    },
+  );
 
   it('fetches shot manometer pressures data and applies to form and store', async () => {
     const { fixture } = await renderWidget();
@@ -445,7 +452,7 @@ describe('ManometerIntroduction', () => {
     const catalogSpy = vi
       .spyOn(EquipmentSelectionService.prototype, 'loadEquipmentItemsByCategories')
       .mockResolvedValue({
-      [EquipmentTypeEnum.PRESSURE_GAUGE]: [
+        [EquipmentTypeEnum.PRESSURE_GAUGE]: [
           { id: '1', label: 'Gauge 1' },
           { id: '4', label: 'Gauge 2' },
           { id: '7', label: 'Gauge 3' },
@@ -612,9 +619,9 @@ describe('ManometerIntroduction', () => {
     expect(store.manometerIntroduction().manometerPressures).toContainEqual(
       expect.objectContaining({ pressureGaugeId: 21805, crusherId: 21062, probeId: 21063 }),
     );
-    expect(store.manometerIntroduction().manometerPressures.filter((entry) => entry.pressureGaugeId === 21805)).toHaveLength(
-      1,
-    );
+    expect(
+      store.manometerIntroduction().manometerPressures.filter((entry) => entry.pressureGaugeId === 21805),
+    ).toHaveLength(1);
   });
 
   it('switches form data when another manometer is selected', async () => {
