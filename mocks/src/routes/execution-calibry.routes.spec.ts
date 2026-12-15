@@ -24,7 +24,9 @@ describe('Calibry execution routes', () => {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   });
 
-  it.each(['CET_SEG_VEL', 'CET_MAO'])('returns a one-element array for procedure %s', async (procedure) => {
+  it.each(['CET_SEG_VEL', 'CET_MAO', 'CET_PRES_MAN'] as const)(
+    'returns a one-element array for procedure %s',
+    async (procedure) => {
     const response = await fetch(`${baseUrl}/route-${procedure}/execution/calibry-calculation?procedure=${procedure}`, {
       method: 'POST',
     });
@@ -37,7 +39,8 @@ describe('Calibry execution routes', () => {
         error: null,
       },
     ]);
-  });
+    },
+  );
 
   it('rejects invalid procedures', async () => {
     const response = await fetch(`${baseUrl}/route-invalid/execution/calibry-calculation?procedure=INVALID`, {

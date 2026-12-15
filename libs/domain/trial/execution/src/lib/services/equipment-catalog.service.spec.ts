@@ -52,6 +52,20 @@ describe('EquipmentCatalogService', () => {
     expect(result).toEqual([{ id: '101', label: 'Doppler 101 / DOP-01' }]);
   });
 
+  it('leaves the center prefix to centerInterceptor for Planning equipment requests', async () => {
+    const promise = service.loadCategoryItems(EquipmentTypeEnum.PRESSURE_GAUGE);
+    const request = http.expectOne(
+      (candidate) =>
+        candidate.url.endsWith('/equipment/items') &&
+        !candidate.url.includes('/centers/') &&
+        candidate.params.get('categoryId') === EquipmentTypeEnum.PRESSURE_GAUGE,
+    );
+
+    expect(request.request.method).toBe('GET');
+    request.flush({ totalElements: 1, items: [{ id: 21805, denominationName: 'Manometer', tag: 'MN-01' }] });
+    await expect(promise).resolves.toEqual([{ id: '21805', label: 'Manometer / MN-01' }]);
+  });
+
   it('returns cached results on subsequent requests for the same category without firing new HTTP calls', async () => {
     const firstPromise = service.loadCategoryItems(EquipmentTypeEnum.ANTENNA);
     const req = http.expectOne((r) => r.params.get('categoryId') === EquipmentTypeEnum.ANTENNA);

@@ -166,8 +166,19 @@ export const TAG_CONFIGS: TagConfig[] = [
     allowedRoles: [...ADMIN_ROLES, ...MUNITIONS_ROLES],
     fields: [
       { key: 'manometro', label: 'Manómetro', sourceCategoryId: EquipmentTypeEnum.PRESSURE_GAUGE, type: 'select' },
-      { key: 'crusher', label: 'Crusher', sourceCategoryId: EquipmentTypeEnum.CRUSHER, type: 'select' },
-      { key: 'palpador', label: 'Palpador', sourceCategoryId: EquipmentTypeEnum.PROBE, type: 'select' },
+      {
+        key: 'crusher',
+        label: 'Crusher',
+        sourceCategoryId: EquipmentTypeEnum.CRUSHER,
+        type: 'select',
+        optional: true,
+      },
+      {
+        key: 'palpador',
+        label: 'Palpador',
+        sourceCategoryId: EquipmentTypeEnum.PROBE,
+        type: 'select',
+      },
     ],
   },
   {
@@ -380,7 +391,7 @@ export function hasIncompleteEquipmentRows(
   return activeTags.some((tag) =>
     (tagStates[tag.id]?.rows ?? []).some((row) => {
       const equipmentFields = tag.fields.filter(
-        (field) => field.type === 'select' && isEquipmentTypeEnum(field.sourceCategoryId),
+        (field) => field.type === 'select' && !field.optional && isEquipmentTypeEnum(field.sourceCategoryId),
       );
       const touched = Object.values(row.fieldValues).some(Boolean) || row.series.length > 0 || row.disparos.length > 0;
       if (!touched) return false;

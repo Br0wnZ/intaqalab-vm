@@ -1,10 +1,12 @@
-import { DistanceUnitEnum } from '@intaqalab/models';
+import { DistanceUnitEnum, PressureUnitEnum } from '@intaqalab/models';
 import { describe, expect, it } from 'vitest';
 
 import type { ShotManometerPressuresResponse } from '../../models/shot-manometer-pressures.models';
 import {
   buildShotManometerPressureData,
   buildShotManometerPressuresRequest,
+  convertDistanceValue,
+  convertPressureValue,
   extractManometerPressuresData,
   mapDistanceUnitToApi,
   mapDistanceUnitToUi,
@@ -59,15 +61,28 @@ describe('manometer-introduction.mapper', () => {
     expect(mapDistanceUnitToApi(null)).toBe(DistanceUnitEnum.UM);
   });
 
+  it('converts read-only Calibry outputs for display without rounding', () => {
+    expect(convertDistanceValue(4.81, DistanceUnitEnum.MM, DistanceUnitEnum.UM)).toBe(4810);
+    expect(convertDistanceValue(4.81, DistanceUnitEnum.MM, DistanceUnitEnum.MM)).toBe(4.81);
+    expect(convertPressureValue(3065.1346922749963, PressureUnitEnum.BAR, PressureUnitEnum.MPA)).toBe(
+      306.51346922749963,
+    );
+    expect(convertPressureValue(3065.1346922749963, PressureUnitEnum.BAR, PressureUnitEnum.BAR)).toBe(
+      3065.1346922749963,
+    );
+    expect(convertDistanceValue(null, DistanceUnitEnum.MM, DistanceUnitEnum.UM)).toBeNull();
+    expect(convertPressureValue(null, PressureUnitEnum.BAR, PressureUnitEnum.MPA)).toBeNull();
+  });
+
   it('numToField and parseNum convert numbers accurately', () => {
-    expect(numToField(125.4, 'μm')).toEqual({ value: '125.4', unit: 'μm' });
+    expect(numToField(125.4, DistanceUnitEnum.UM)).toEqual({ value: '125.4', unit: DistanceUnitEnum.UM });
     expect(numToField(null)).toBeNull();
 
-    expect(parseNum({ value: '125.4', unit: 'μm' })).toBe(125.4);
-    expect(parseNum({ value: '125,4', unit: 'μm' })).toBe(125.4);
-    expect(parseNum({ value: '0', unit: 'μm' })).toBe(0);
+    expect(parseNum({ value: '125.4', unit: DistanceUnitEnum.UM })).toBe(125.4);
+    expect(parseNum({ value: '125,4', unit: DistanceUnitEnum.UM })).toBe(125.4);
+    expect(parseNum({ value: '0', unit: DistanceUnitEnum.UM })).toBe(0);
     expect(parseNum(null)).toBeNull();
-    expect(parseNum({ value: '', unit: 'μm' })).toBeNull();
+    expect(parseNum({ value: '', unit: DistanceUnitEnum.UM })).toBeNull();
   });
 
   it('extractManometerPressuresData extracts nested or flat data', () => {
@@ -87,9 +102,10 @@ describe('manometer-introduction.mapper', () => {
     const response: ShotManometerPressuresResponse = {
       manometerPressuresData: [
         {
-          pressureGaugeId: 'gauge-1',
-          crusherId: 'crusher-1',
-          probeId: 'probe-1',
+          pressureGaugeId: 21805,
+          curveId: 21806,
+          crusherId: 21062,
+          probeId: 21063,
           h1: 125.4,
           h1Unit: DistanceUnitEnum.UM,
           h2: 126.1,
@@ -101,46 +117,58 @@ describe('manometer-introduction.mapper', () => {
           h5: 125.6,
           h5Unit: DistanceUnitEnum.UM,
           observations: 'All good',
+          averageHeight: 4.81,
+          averageHeightUnit: DistanceUnitEnum.MM,
+          pressure: 3065.1346922749963,
+          pressureUnit: PressureUnitEnum.BAR,
         },
       ],
+      calibryCalculation: { status: 'UP_TO_DATE', calculatedAt: '2026-03-03T10:15:30Z', error: null },
     };
 
     const state = mapRemoteToManometerState(response);
     expect(state).toEqual({
-      manometro: 'gauge-1',
-      crusher: 'crusher-1',
-      micrometroPalpador: 'probe-1',
+      manometro: '21805',
+      curveId: '21806',
+      crusher: '21062',
+      micrometroPalpador: '21063',
       h1: 125.4,
-      h1Unit: 'μm',
+      h1Unit: DistanceUnitEnum.UM,
       h2: 126.1,
-      h2Unit: 'μm',
+      h2Unit: DistanceUnitEnum.UM,
       h3: 125.8,
-      h3Unit: 'mm',
+      h3Unit: DistanceUnitEnum.MM,
       h4: 126.0,
-      h4Unit: 'μm',
+      h4Unit: DistanceUnitEnum.UM,
       h5: 125.6,
-      h5Unit: 'μm',
+      h5Unit: DistanceUnitEnum.UM,
       observaciones: 'All good',
+      averageHeight: 4.81,
+      averageHeightUnit: DistanceUnitEnum.MM,
+      presion: 3065.1346922749963,
+      presionUnit: PressureUnitEnum.BAR,
     });
   });
 
   it('buildShotManometerPressuresRequest constructs correct request payload', () => {
     const entry = buildShotManometerPressureData({
-      manometro: 'gauge-1',
-      crusher: 'crusher-1',
-      micrometroPalpador: 'probe-1',
-      h1Field: { value: '125.4', unit: 'μm' },
-      h2Field: { value: '126.1', unit: 'μm' },
-      h3Field: { value: '125.8', unit: 'mm' },
-      h4Field: { value: '126.0', unit: 'μm' },
-      h5Field: { value: '125.6', unit: 'μm' },
+      manometro: '21805',
+      curveId: '21806',
+      crusher: '21062',
+      micrometroPalpador: '21063',
+      h1Field: { value: '125.4', unit: DistanceUnitEnum.UM },
+      h2Field: { value: '126.1', unit: DistanceUnitEnum.UM },
+      h3Field: { value: '125.8', unit: DistanceUnitEnum.MM },
+      h4Field: { value: '126.0', unit: DistanceUnitEnum.UM },
+      h5Field: { value: '125.6', unit: DistanceUnitEnum.UM },
       observaciones: 'Obs',
     });
 
     expect(entry).toEqual({
-      pressureGaugeId: 'gauge-1',
-      crusherId: 'crusher-1',
-      probeId: 'probe-1',
+      pressureGaugeId: 21805,
+      curveId: 21806,
+      crusherId: 21062,
+      probeId: 21063,
       h1: 125.4,
       h1Unit: DistanceUnitEnum.UM,
       h2: 126.1,
@@ -153,6 +181,24 @@ describe('manometer-introduction.mapper', () => {
       h5Unit: DistanceUnitEnum.UM,
       observations: 'Obs',
     });
-    expect(buildShotManometerPressuresRequest([entry])).toEqual([entry]);
+    expect(buildShotManometerPressuresRequest([entry])).toEqual([
+      {
+        pressureGaugeId: 21805,
+        curveId: 21806,
+        crusherId: 21062,
+        probeId: 21063,
+        h1: 125.4,
+        h1Unit: DistanceUnitEnum.UM,
+        h2: 126.1,
+        h2Unit: DistanceUnitEnum.UM,
+        h3: 125.8,
+        h3Unit: DistanceUnitEnum.MM,
+        h4: 126,
+        h4Unit: DistanceUnitEnum.UM,
+        h5: 125.6,
+        h5Unit: DistanceUnitEnum.UM,
+        observations: 'Obs',
+      },
+    ]);
   });
 });

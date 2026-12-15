@@ -1,20 +1,24 @@
 /* eslint-disable @typescript-eslint/no-empty-function */
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import type { Provider } from '@angular/core';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { PlanningSeriesService } from '@intaqalab/data-access-planning';
-import { DistanceUnitEnum, type TrialCreateModifyForm, TrialStatus } from '@intaqalab/models';
+import { DistanceUnitEnum, PressureUnitEnum, type TrialCreateModifyForm, TrialStatus } from '@intaqalab/models';
 import { patchState } from '@ngrx/signals';
 import { unprotected } from '@ngrx/signals/testing';
 import { provideTranslateService } from '@ngx-translate/core';
+import { type AppLocale, LOCALE_SIGNAL } from '@intaqalab/utils';
 import { render, screen } from '@testing-library/angular';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ExecutionStore } from '../../../+state/execution.store';
-import { EquipmentSelectionService, ShotManometerPressuresService } from '../../../data-access';
+import { EquipmentSensorsService, EquipmentSelectionService, ShotManometerPressuresService } from '../../../data-access';
 import { ExecutionService } from '../../../services/execution.service';
 import { EquipmentMeasurementGroupEnum, EquipmentTypeEnum } from '../../models';
 import type { ShotManometerPressuresResponse } from '../../models/shot-manometer-pressures.models';
@@ -29,12 +33,22 @@ const mockWidgetStateService = {
   placedWidgets: () => [],
 };
 
+const mockEquipmentSensorsService = {
+  loadSensors: vi.fn(async (itemId: number) => {
+    if (itemId === 21805) return [{ id: 21806, name: 'Curve A', channelNum: 1 }];
+    if (itemId === 21811) return [{ id: 21813, name: 'Curve B', channelNum: 1 }];
+    return [];
+  }),
+};
+
 const mockManometerResponse: ShotManometerPressuresResponse = {
+  calibryCalculation: { status: 'UP_TO_DATE', calculatedAt: '2026-03-03T10:15:30Z', error: null },
   manometerPressuresData: [
     {
-      pressureGaugeId: 'manometro-PN6-SN001',
-      crusherId: 'crusher-cobre-SN101',
-      probeId: 'micrometro-SN201',
+      pressureGaugeId: 21805,
+      curveId: 21806,
+      crusherId: 21062,
+      probeId: 21063,
       h1: 125.4,
       h1Unit: DistanceUnitEnum.UM,
       h2: 126.1,
@@ -46,14 +60,23 @@ const mockManometerResponse: ShotManometerPressuresResponse = {
       h5: 125.6,
       h5Unit: DistanceUnitEnum.UM,
       observations: 'Lecturas remotas OK',
+      averageHeight: 4.81,
+      averageHeightUnit: DistanceUnitEnum.MM,
+      pressure: 3065.1346922749963,
+      pressureUnit: PressureUnitEnum.BAR,
     },
     {
-      pressureGaugeId: 'manometro-PN10-SN002',
-      crusherId: 'crusher-plomo-SN102',
-      probeId: 'micrometro-SN202',
+      pressureGaugeId: 21811,
+      curveId: 21813,
+      crusherId: 21062,
+      probeId: 21063,
       h1: 200,
       h1Unit: DistanceUnitEnum.UM,
       observations: 'Segundo manómetro',
+      averageHeight: 4.82,
+      averageHeightUnit: DistanceUnitEnum.MM,
+      pressure: 3035.406274,
+      pressureUnit: PressureUnitEnum.BAR,
     },
   ],
 };
@@ -84,6 +107,7 @@ describe('ManometerIntroduction', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: WidgetStateService, useValue: mockWidgetStateService },
+        { provide: EquipmentSensorsService, useValue: mockEquipmentSensorsService },
         ExecutionStore,
         ExecutionService,
         ...customProviders,
@@ -94,6 +118,34 @@ describe('ManometerIntroduction', () => {
     return view;
   };
 
+  const setShotProgress = async (
+    store: InstanceType<typeof ExecutionStore>,
+    serie: string,
+    disparo: string,
+    status: 'PENDING' | 'ACTIVE' | 'FIRED',
+    activeShot: { serie: string; disparo: string } | null = null,
+  ): Promise<void> => {
+    if (!store.fireTrialId()) {
+      TestBed.inject(ExecutionService).getExecutionProgress('trial-123');
+    }
+    TestBed.tick();
+    TestBed.inject(HttpTestingController)
+      .expectOne((request) => request.url.endsWith('/fire-trials/trial-123/execution/progress'))
+      .flush({
+        series: [
+          {
+            seriesId: serie,
+            shots: [{ shotId: disparo, status, updatedAt: '2026-12-14T00:00:00Z' }],
+          },
+        ],
+      });
+    TestBed.tick();
+    patchState(unprotected(store), {
+      activeSerieId: activeShot?.serie ?? null,
+      activeShotId: activeShot?.disparo ?? null,
+    });
+  };
+
   it('renders without errors', async () => {
     await renderWidget();
     expect(
@@ -101,10 +153,44 @@ describe('ManometerIntroduction', () => {
     ).toBeInTheDocument();
   });
 
+  it('renders separate equipment and curve selectors', async () => {
+    const { fixture } = await renderWidget();
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const selects = await loader.getAllHarnesses(MatSelectHarness);
+    expect(selects).toHaveLength(13);
+  });
+
   it('formState starts clean (not dirty)', async () => {
     const { fixture } = await renderWidget();
     expect(fixture.componentInstance.formState().dirty).toBe(false);
     expect(fixture.componentInstance.formState().widgetId).toBe('test-widget');
+  });
+
+  it('keeps form fields locked until selected shot is FIRED', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-1', disparo: 'shot-1' });
+    await setShotProgress(store, 'series-1', 'shot-1', 'ACTIVE', { serie: 'series-1', disparo: 'shot-1' });
+
+    expect(fixture.componentInstance['readOnly']()).toBe(true);
+
+    await setShotProgress(store, 'series-1', 'shot-1', 'FIRED', { serie: 'series-1', disparo: 'shot-1' });
+
+    expect(fixture.componentInstance['readOnly']()).toBe(false);
+  });
+
+  it('allows editing a historical fired shot after enabling historical edit', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-1', disparo: 'shot-1' });
+    await setShotProgress(store, 'series-1', 'shot-1', 'FIRED', { serie: 'series-1', disparo: 'shot-2' });
+
+    expect(fixture.componentInstance['readOnly']()).toBe(true);
+    expect(fixture.componentInstance['shotLock'].canEnableHistoricalEdit()).toBe(true);
+
+    fixture.componentInstance['shotLock'].enableHistoricalEdit();
+
+    expect(fixture.componentInstance['readOnly']()).toBe(false);
   });
 
   it('formState has widgetId equal to provided input', async () => {
@@ -184,7 +270,11 @@ describe('ManometerIntroduction', () => {
 
     store.setFireTrialId('trial-123');
     fixture.componentInstance['selectorFormModel'].set({ serie: 'funcionamiento-1', disparo: 'disparo-1' });
-    fixture.componentInstance['h1Field'].set({ value: '125.4', unit: 'μm' });
+    await setShotProgress(store, 'funcionamiento-1', 'disparo-1', 'FIRED', {
+      serie: 'funcionamiento-1',
+      disparo: 'disparo-1',
+    });
+    fixture.componentInstance['h1Field'].set({ value: '125.4', unit: DistanceUnitEnum.UM });
 
     await fixture.componentInstance.saveForm();
 
@@ -198,30 +288,42 @@ describe('ManometerIntroduction', () => {
     const { fixture } = await renderWidget();
     const store = TestBed.inject(ExecutionStore);
     const service = TestBed.inject(ShotManometerPressuresService);
-    const updateSpy = vi.spyOn(service, 'updateShotManometerPressures').mockResolvedValue(mockManometerResponse);
+    const updateSpy = vi.spyOn(service, 'updateShotManometerPressures').mockImplementation(
+      async (_fireTrialId, _seriesId, _shotId, body) => ({
+        calibryCalculation: { status: 'PENDING' },
+        manometerPressuresData: body,
+      }),
+    );
     store.setFireTrialId('trial-123');
+    await setShotProgress(store, 'series-a', 'shot-a', 'FIRED', { serie: 'series-a', disparo: 'shot-a' });
     store.setManometerPressures([
-      { pressureGaugeId: 'gauge-1', h1: 10 },
-      { pressureGaugeId: 'gauge-2', h1: 20 },
+      { pressureGaugeId: 101, h1: 10 },
+      { pressureGaugeId: 102, h1: 20 },
     ]);
     fixture.componentInstance['selectorFormModel'].set({ serie: 'series-a', disparo: 'shot-a' });
     fixture.componentInstance['dataFormModel'].set({
-      manometro: 'gauge-1',
+      manometro: '101',
+      curveId: null,
       crusher: 'crusher-1',
       micrometroPalpador: 'probe-1',
     });
-    fixture.componentInstance['h1Field'].set({ value: '15', unit: 'μm' });
+    fixture.componentInstance['h1Field'].set({ value: '15', unit: DistanceUnitEnum.UM });
 
     await fixture.componentInstance.saveForm();
 
     const payload = updateSpy.mock.calls[0]?.[3];
     expect(payload).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ pressureGaugeId: 'gauge-1', h1: 15 }),
-        expect.objectContaining({ pressureGaugeId: 'gauge-2', h1: 20 }),
+        expect.objectContaining({ pressureGaugeId: 101, h1: 15 }),
+        expect.objectContaining({ pressureGaugeId: 102, h1: 20 }),
       ]),
     );
-    expect(store.manometerPressureDrafts()[JSON.stringify(['series-a', 'shot-a'])]).toEqual(payload);
+    expect(store.manometerPressureDrafts()[JSON.stringify(['series-a', 'shot-a'])]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ pressureGaugeId: 101, h1: 15 }),
+        expect.objectContaining({ pressureGaugeId: 102, h1: 20 }),
+      ]),
+    );
   });
 
   it('saveForm handles errors gracefully when executionService throws', async () => {
@@ -232,6 +334,10 @@ describe('ManometerIntroduction', () => {
 
     store.setFireTrialId('trial-123');
     fixture.componentInstance['selectorFormModel'].set({ serie: 'funcionamiento-1', disparo: 'disparo-1' });
+    await setShotProgress(store, 'funcionamiento-1', 'disparo-1', 'FIRED', {
+      serie: 'funcionamiento-1',
+      disparo: 'disparo-1',
+    });
 
     await expect(fixture.componentInstance.saveForm()).rejects.toThrow('Network error');
   });
@@ -245,26 +351,54 @@ describe('ManometerIntroduction', () => {
     expect(fixture.componentInstance['selectorFormModel']().serie).toBe(stored.serie);
   });
 
-  it('alturaMedia calculates average accurately or is null when empty', async () => {
-    const { fixture } = await renderWidget();
-    fixture.componentInstance['h1Field'].set({ value: '100', unit: 'μm' });
-    fixture.componentInstance['h2Field'].set({ value: '200', unit: 'μm' });
-    fixture.componentInstance['h3Field'].set(null);
-    fixture.componentInstance['h4Field'].set(null);
-    fixture.componentInstance['h5Field'].set(null);
+  it.each([
+    {
+      locale: 'es-ES',
+      averageMicrometers: '4812,3',
+      pressureMpa: '260,525',
+      averageMillimeters: '4,8123',
+      pressureBar: '2605,25',
+    },
+    {
+      locale: 'en-US',
+      averageMicrometers: '4,812.3',
+      pressureMpa: '260.525',
+      averageMillimeters: '4.8123',
+      pressureBar: '2,605.25',
+    },
+  ] as const)('displays Calibry outputs using $locale and selected units without recalculating them', async (values) => {
+    const { fixture } = await renderWidget('test-widget', [
+      { provide: LOCALE_SIGNAL, useValue: signal<AppLocale>(values.locale) },
+    ]);
+    const store = TestBed.inject(ExecutionStore);
+    store.updateManometerIntroduction({
+      averageHeight: 4.8123,
+      averageHeightUnit: DistanceUnitEnum.MM,
+      presion: 2605.25,
+      presionUnit: PressureUnitEnum.BAR,
+    });
 
-    expect(fixture.componentInstance['alturaMedia']()).toBe(150);
-    expect(fixture.componentInstance['alturaMediaDisplay']()).toBe('150');
+    expect(fixture.componentInstance['alturaMediaDisplay']()).toBe(values.averageMicrometers);
+    expect(fixture.componentInstance['averageHeightDisplayUnit']()).toBe(DistanceUnitEnum.UM);
+    expect(fixture.componentInstance['presionDisplay']()).toBe(values.pressureMpa);
+    expect(fixture.componentInstance['isDirty']()).toBe(false);
 
-    fixture.componentInstance['h1Field'].set(null);
-    fixture.componentInstance['h2Field'].set(null);
-    expect(fixture.componentInstance['alturaMedia']()).toBeNull();
+    fixture.componentInstance.onAverageHeightDisplayUnitChanged(DistanceUnitEnum.MM);
+    fixture.componentInstance.onPressureDisplayUnitChanged(PressureUnitEnum.BAR);
+    expect(fixture.componentInstance['alturaMediaDisplay']()).toBe(values.averageMillimeters);
+    expect(fixture.componentInstance['presionDisplay']()).toBe(values.pressureBar);
+    expect(store.manometerIntroduction().averageHeight).toBe(4.8123);
+    expect(store.manometerIntroduction().presion).toBe(2605.25);
+    expect(fixture.componentInstance['isDirty']()).toBe(false);
+
+    store.updateManometerIntroduction({ averageHeight: null });
     expect(fixture.componentInstance['alturaMediaDisplay']()).toBe('—');
   });
 
   it('fetches shot manometer pressures data and applies to form and store', async () => {
     const { fixture } = await renderWidget();
     const execService = TestBed.inject(ShotManometerPressuresService);
+    const sensorsService = TestBed.inject(EquipmentSensorsService);
     const store = TestBed.inject(ExecutionStore);
 
     vi.spyOn(execService, 'fetchShotManometerPressures').mockResolvedValue(mockManometerResponse);
@@ -282,7 +416,15 @@ describe('ManometerIntroduction', () => {
     });
 
     expect(store.manometerIntroduction().h1).toBe(125.4);
-    expect(fixture.componentInstance['h1Field']()).toEqual({ value: '125.4', unit: 'μm' });
+    expect(fixture.componentInstance['h1Field']()).toEqual({ value: '125.4', unit: DistanceUnitEnum.UM });
+    await vi.waitFor(() => {
+      expect(sensorsService.loadSensors).toHaveBeenCalledWith(21805);
+      expect(fixture.componentInstance['curveOptions']()).toEqual([{ id: '21806', name: 'Curve A' }]);
+    });
+    expect(store.manometerIntroduction().calibryCalculation?.status).toBe('UP_TO_DATE');
+    expect(fixture.componentInstance['calibryStatusLabel']()).toBe(
+      'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.CALIBRY_STATUS_UP_TO_DATE',
+    );
   });
 
   it('setCurrentShot selects active shot from store and triggers load', async () => {
@@ -299,11 +441,11 @@ describe('ManometerIntroduction', () => {
     expect(fixture.componentInstance['selectorFormModel']().disparo).toBe(store.activeShotId());
   });
 
-  it('loads unified equipment options from the equipment categories GET', async () => {
+  it('loads assigned manometer, crusher, and probe options independently', async () => {
     const catalogSpy = vi
       .spyOn(EquipmentSelectionService.prototype, 'loadEquipmentItemsByCategories')
       .mockResolvedValue({
-        [EquipmentTypeEnum.PRESSURE_GAUGE]: [
+      [EquipmentTypeEnum.PRESSURE_GAUGE]: [
           { id: '1', label: 'Gauge 1' },
           { id: '4', label: 'Gauge 2' },
           { id: '7', label: 'Gauge 3' },
@@ -410,34 +552,19 @@ describe('ManometerIntroduction', () => {
       ]);
     await fixture.whenStable();
 
-    expect(fixture.componentInstance['equipmentOptions']()).toEqual([
-      {
-        value: JSON.stringify(['1', '2', '3']),
-        manometroLabel: 'Gauge 1',
-        crusherLabel: 'Crusher 1',
-        micrometroPalpadorLabel: 'Probe 1',
-      },
-    ]);
+    expect(fixture.componentInstance['manometroOptions']()).toEqual([{ id: '1', label: 'Gauge 1' }]);
+    expect(fixture.componentInstance['crusherOptions']()).toEqual([{ id: '2', label: 'Crusher 1' }]);
+    expect(fixture.componentInstance['micrometroPalpadorOptions']()).toEqual([{ id: '3', label: 'Probe 1' }]);
     fixture.componentInstance.onSerieSelected('series-1');
     fixture.componentInstance.onDisparoSelected('shot-2');
-    expect(fixture.componentInstance['equipmentOptions']()).toEqual([
-      {
-        value: JSON.stringify(['4', '5', '6']),
-        manometroLabel: 'Gauge 2',
-        crusherLabel: 'Crusher 2',
-        micrometroPalpadorLabel: 'Probe 2',
-      },
-    ]);
+    expect(fixture.componentInstance['manometroOptions']()).toEqual([{ id: '4', label: 'Gauge 2' }]);
+    expect(fixture.componentInstance['crusherOptions']()).toEqual([{ id: '5', label: 'Crusher 2' }]);
+    expect(fixture.componentInstance['micrometroPalpadorOptions']()).toEqual([{ id: '6', label: 'Probe 2' }]);
     fixture.componentInstance.onSerieSelected('series-2');
     fixture.componentInstance.onDisparoSelected('shot-3');
-    expect(fixture.componentInstance['equipmentOptions']()).toEqual([
-      {
-        value: JSON.stringify(['7', '8', '9']),
-        manometroLabel: 'Gauge 3',
-        crusherLabel: 'Crusher 3',
-        micrometroPalpadorLabel: 'Probe 3',
-      },
-    ]);
+    expect(fixture.componentInstance['manometroOptions']()).toEqual([{ id: '7', label: 'Gauge 3' }]);
+    expect(fixture.componentInstance['crusherOptions']()).toEqual([{ id: '8', label: 'Crusher 3' }]);
+    expect(fixture.componentInstance['micrometroPalpadorOptions']()).toEqual([{ id: '9', label: 'Probe 3' }]);
     expect(catalogSpy).toHaveBeenCalledWith([
       EquipmentTypeEnum.PRESSURE_GAUGE,
       EquipmentTypeEnum.CRUSHER,
@@ -445,41 +572,49 @@ describe('ManometerIntroduction', () => {
     ]);
   });
 
-  it('does not show equipment options or stale selections when the GET is empty', async () => {
+  it('does not show assigned equipment options when the equipment GET is empty', async () => {
     vi.spyOn(EquipmentSelectionService.prototype, 'loadEquipmentItemsByCategories').mockResolvedValue({});
 
     const { fixture } = await renderWidget();
     fixture.componentInstance['dataFormModel'].set({
       manometro: 'missing-gauge',
+      curveId: null,
       crusher: 'missing-crusher',
       micrometroPalpador: 'missing-probe',
     });
     await fixture.whenStable();
 
-    expect(fixture.componentInstance['equipmentOptions']()).toEqual([]);
-    expect(fixture.componentInstance['selectedEquipmentValue']()).toBeNull();
+    expect(fixture.componentInstance['manometroOptions']()).toEqual([]);
+    expect(fixture.componentInstance['crusherOptions']()).toEqual([]);
+    expect(fixture.componentInstance['micrometroPalpadorOptions']()).toEqual([]);
   });
 
-  it('stores unified equipment selection in its matching categories', async () => {
+  it('stores independently selected crusher and probe references with the manometer row', async () => {
     const { fixture } = await renderWidget();
     const store = TestBed.inject(ExecutionStore);
-    const manometerId = 'manometro-PN6-SN001';
-    store.setManometerPressures([{ pressureGaugeId: manometerId }]);
+    const manometerId = '21805';
     fixture.componentInstance['dataFormModel'].set({
       manometro: manometerId,
+      curveId: null,
       crusher: null,
       micrometroPalpador: null,
     });
 
-    fixture.componentInstance.onEquipmentSelectionChanged(
-      JSON.stringify([manometerId, 'crusher-cobre-SN101', 'micrometro-SN201']),
-    );
+    fixture.componentInstance.onCrusherSelected('21062');
+    fixture.componentInstance.onProbeSelected('21063');
 
     expect(fixture.componentInstance['dataFormModel']()).toEqual({
       manometro: manometerId,
-      crusher: 'crusher-cobre-SN101',
-      micrometroPalpador: 'micrometro-SN201',
+      curveId: null,
+      crusher: '21062',
+      micrometroPalpador: '21063',
     });
+    expect(store.manometerIntroduction().manometerPressures).toContainEqual(
+      expect.objectContaining({ pressureGaugeId: 21805, crusherId: 21062, probeId: 21063 }),
+    );
+    expect(store.manometerIntroduction().manometerPressures.filter((entry) => entry.pressureGaugeId === 21805)).toHaveLength(
+      1,
+    );
   });
 
   it('switches form data when another manometer is selected', async () => {
@@ -487,25 +622,25 @@ describe('ManometerIntroduction', () => {
     const store = TestBed.inject(ExecutionStore);
     store.setManometerPressures(mockManometerResponse.manometerPressuresData ?? []);
 
-    fixture.componentInstance.onEquipmentSelectionChanged(
-      JSON.stringify(['manometro-PN10-SN002', 'crusher-plomo-SN102', 'micrometro-SN202']),
-    );
+    fixture.componentInstance.onManometerSelected('21811');
 
-    expect(fixture.componentInstance['h1Field']()).toEqual({ value: '200', unit: 'μm' });
+    expect(fixture.componentInstance['h1Field']()).toEqual({ value: '200', unit: DistanceUnitEnum.UM });
     expect(fixture.componentInstance['dataFormModel']()).toMatchObject({
-      manometro: 'manometro-PN10-SN002',
-      crusher: 'crusher-plomo-SN102',
-      micrometroPalpador: 'micrometro-SN202',
+      manometro: '21811',
+      curveId: '21813',
+      crusher: '21062',
+      micrometroPalpador: '21063',
     });
   });
 
   it('keeps height input changes in the selected manometer draft', async () => {
     const { fixture } = await renderWidget();
     const store = TestBed.inject(ExecutionStore);
-    const gaugeId = 'manometro-PN6-SN001';
+    const gaugeId = '21805';
     store.setManometerPressures([{ pressureGaugeId: gaugeId }]);
     fixture.componentInstance['dataFormModel'].set({
       manometro: gaugeId,
+      curveId: null,
       crusher: null,
       micrometroPalpador: null,
     });
@@ -517,7 +652,7 @@ describe('ManometerIntroduction', () => {
     fixture.componentInstance.onHeightInput('h1', event);
 
     expect(store.manometerIntroduction().manometerPressures).toContainEqual(
-      expect.objectContaining({ pressureGaugeId: gaugeId, h1: 321.5 }),
+      expect.objectContaining({ pressureGaugeId: 21805, h1: 321.5 }),
     );
   });
 });

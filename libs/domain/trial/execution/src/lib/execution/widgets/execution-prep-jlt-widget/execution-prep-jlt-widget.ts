@@ -349,8 +349,24 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
     () => !!this.fireTrialId() && !!this.resolvedSerieId() && !!this.resolvedShotId(),
   );
 
+  // Mantiene el último estado durante el GET para no alternar el botón de disparo.
+  readonly #executionStatus = linkedSignal({
+    source: () => ({
+      fireTrialId: this.fireTrialId(),
+      status: this.#executionStore.executionState()?.status ?? null,
+      isLoading: this.#executionStore.isLoadingExecutionState(),
+    }),
+    computation: (source, previous) => {
+      if (source.isLoading) {
+        return previous?.source.fireTrialId === source.fireTrialId ? previous.value : null;
+      }
+
+      return source.status;
+    },
+  });
+
   readonly canFireShot = computed(() => {
-    const executionStatus = this.#executionStore.executionState()?.status;
+    const executionStatus = this.#executionStatus();
     const executionInProgress = executionStatus === 'ACTIVE' || executionStatus === 'IN_PROGRESS';
 
     return executionInProgress && this.canExecuteActions() && this.isAllReady();

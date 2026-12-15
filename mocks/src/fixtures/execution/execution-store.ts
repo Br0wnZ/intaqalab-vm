@@ -1228,9 +1228,10 @@ export function applyMunitionConditioningBulkConfiguration(
 // ── SHOT MANOMETER PRESSURES tipos y store (Widget 21) ───────────────────────
 
 export interface ShotManometerPressures {
-  pressureGaugeId?: string | null;
-  crusherId?: string | null;
-  probeId?: string | null;
+  pressureGaugeId?: number | null;
+  curveId?: number | null;
+  crusherId?: number | null;
+  probeId?: number | null;
   h1?: number | null;
   h1Unit?: string | null;
   h2?: number | null;
@@ -1242,13 +1243,24 @@ export interface ShotManometerPressures {
   h5?: number | null;
   h5Unit?: string | null;
   observations?: string | null;
+  averageHeight?: number | null;
+  averageHeightUnit?: string | null;
+  pressure?: number | null;
+  pressureUnit?: string | null;
 }
 
 export interface ShotManometerPressuresResponse {
+  calibryCalculation?: {
+    status: 'NO_DATA' | 'PENDING' | 'CALCULATING' | 'UP_TO_DATE' | 'ERROR';
+    calculatedAt?: string | null;
+    error?: { code: string; message: string } | null;
+  } | null;
   manometerPressuresData?: ShotManometerPressures[] | null;
 }
 
-export type ShotManometerPressuresRequest = ShotManometerPressures[];
+export type ShotManometerPressuresRequest = Array<
+  Omit<ShotManometerPressures, 'averageHeight' | 'averageHeightUnit' | 'pressure' | 'pressureUnit'>
+>;
 
 function defaultManometerPressuresState(): ShotManometerPressuresResponse {
   return getFixture<ShotManometerPressuresResponse>('fixtures/execution', 'execution-manometer-pressures-fixture.json');
@@ -1279,10 +1291,22 @@ export function getShotManometerPressures(
   if (!current) {
     const initial = cloneManometerPressuresState(defaultManometerPressuresState());
     state.set(key, initial);
-    return cloneManometerPressuresState(initial);
+    const response = cloneManometerPressuresState(initial);
+    response.calibryCalculation = getCalibryCalculation(
+      fireTrialId,
+      response.calibryCalculation ?? { status: 'NO_DATA', calculatedAt: null, error: null },
+      'CET_PRES_MAN',
+    );
+    return response;
   }
 
-  return cloneManometerPressuresState(current);
+  const response = cloneManometerPressuresState(current);
+  response.calibryCalculation = getCalibryCalculation(
+    fireTrialId,
+    response.calibryCalculation ?? { status: 'NO_DATA', calculatedAt: null, error: null },
+    'CET_PRES_MAN',
+  );
+  return response;
 }
 
 export function setShotManometerPressures(
@@ -1296,7 +1320,7 @@ export function setShotManometerPressures(
     throw new Error('SHOT_NOT_FOUND');
   }
 
-  if (shotProgress.status !== 'ACTIVE' && shotProgress.status !== 'FIRED' && shotProgress.status !== 'PENDING') {
+  if (shotProgress.status !== 'ACTIVE' && shotProgress.status !== 'FIRED') {
     throw new Error('SHOT_NOT_EDITABLE');
   }
 
@@ -1304,8 +1328,10 @@ export function setShotManometerPressures(
   const key = `${seriesId}|${shotId}`;
 
   const updated: ShotManometerPressuresResponse = {
+    calibryCalculation: { status: 'PENDING' },
     manometerPressuresData: payload.map((entry) => ({
       pressureGaugeId: entry.pressureGaugeId ?? null,
+      curveId: entry.curveId ?? null,
       crusherId: entry.crusherId ?? null,
       probeId: entry.probeId ?? null,
       h1: entry.h1 ?? null,
@@ -1322,6 +1348,7 @@ export function setShotManometerPressures(
     })),
   };
 
+  invalidateCalibryCalculation(fireTrialId, 'CET_PRES_MAN');
   state.set(key, updated);
   return cloneManometerPressuresState(updated);
 }

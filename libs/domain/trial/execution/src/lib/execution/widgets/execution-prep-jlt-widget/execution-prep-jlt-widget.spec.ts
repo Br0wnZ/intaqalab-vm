@@ -92,12 +92,18 @@ function createMockStore(overrides?: {
     activeShotId: signal<string | null>(overrides?.activeShotId ?? 'shot-1-1'),
     planningSeries: signal(overrides?.planningSeries ?? mockSeries),
     executionProgress: signal(null),
-    executionState: signal({
+    executionState: signal<{
+      status: string;
+      activeSeriesId: string | null;
+      activeShotId: string | null;
+      updatedAt: string;
+    } | null>({
       status: 'ACTIVE',
       activeSeriesId: 'serie-1',
       activeShotId: 'shot-1-1',
       updatedAt: '2026-01-01T00:00:00Z',
     }),
+    isLoadingExecutionState: signal(false),
     jltStatus: signal(mockInitialJltStatus),
     techUnits: signal(mockTechUnits),
     isReadyForExecution: signal(true),
@@ -301,6 +307,39 @@ describe('ExecutionPrepJltWidgetComponent', () => {
 
     fixture.componentInstance.fireSelectedShot();
     expect(mockStore.fireJltShot).toHaveBeenCalledWith('trial-123');
+  });
+
+  it('keeps action buttons stable while execution state reloads', async () => {
+    const { fixture } = await renderWidget();
+    fixture.detectChanges();
+
+    const selectButton = screen.getByRole('button', {
+      name: 'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_JLT.SELECT_SHOT',
+    });
+    const fireButton = screen.getByRole('button', {
+      name: 'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_JLT.FIRE',
+    });
+    expect(selectButton).toBeEnabled();
+    expect(fireButton).toBeEnabled();
+
+    mockStore.isLoadingExecutionState.set(true);
+    mockStore.executionState.set(null);
+    fixture.detectChanges();
+
+    expect(selectButton).toBeEnabled();
+    expect(fireButton).toBeEnabled();
+
+    mockStore.executionState.set({
+      status: 'PAUSED',
+      activeSeriesId: 'serie-1',
+      activeShotId: 'shot-1-1',
+      updatedAt: '2026-01-01T00:01:00Z',
+    });
+    mockStore.isLoadingExecutionState.set(false);
+    fixture.detectChanges();
+
+    expect(selectButton).toBeEnabled();
+    expect(fireButton).toBeDisabled();
   });
 
   it('shows and checks only technical units planned for the selected series', async () => {

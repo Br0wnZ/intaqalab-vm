@@ -1,12 +1,15 @@
-import type { DistanceUnitEnum } from '@intaqalab/models';
+import type { DistanceUnitEnum, PressureUnitEnum } from '@intaqalab/models';
+
+import type { CalibryCalculation } from './execution-runtime.models';
 
 /**
  * Datos de presión con manómetros para un disparo.
  */
-export interface ShotManometerPressures {
-  pressureGaugeId?: string | null;
-  crusherId?: string | null;
-  probeId?: string | null;
+export interface ShotManometerPressuresInput {
+  pressureGaugeId?: number | null;
+  curveId?: number | null;
+  crusherId?: number | null;
+  probeId?: number | null;
   h1?: number | null;
   h1Unit?: DistanceUnitEnum | null;
   h2?: number | null;
@@ -20,14 +23,23 @@ export interface ShotManometerPressures {
   observations?: string | null;
 }
 
+/** Read response row; calculation fields are backend-owned and never sent in PUT. */
+export interface ShotManometerPressures extends ShotManometerPressuresInput {
+  averageHeight?: number | null;
+  averageHeightUnit?: DistanceUnitEnum | null;
+  pressure?: number | null;
+  pressureUnit?: PressureUnitEnum | null;
+}
+
 /**
  * Request body para PUT /execution/manometer-pressures/series/{seriesId}/shots/{shotId} (Widget 21).
  */
-export type ShotManometerPressuresRequest = ShotManometerPressures[];
+export type ShotManometerPressuresRequest = ShotManometerPressuresInput[];
 
 /**
  * Response body para GET / PUT /execution/manometer-pressures/series/{seriesId}/shots/{shotId} (Widget 21).
  */
 export interface ShotManometerPressuresResponse {
+  calibryCalculation?: CalibryCalculation | null;
   manometerPressuresData?: ShotManometerPressures[] | null;
 }

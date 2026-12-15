@@ -121,11 +121,13 @@ export class Execution implements OnDestroy {
       this.#equipmentSelectionService.getEquipmentSelector(fireTrialId);
       return;
     }
+    this.#planningTrialContext.clear();
     void this.#openTrialSelectorDialog();
   });
 
   ngOnDestroy(): void {
     this.#executionFacade.persistPreferences();
+    this.#planningTrialContext.clear();
   }
 
   toggleWidgetsPanel(): void {

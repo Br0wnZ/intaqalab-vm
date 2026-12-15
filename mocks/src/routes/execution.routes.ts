@@ -171,7 +171,12 @@ executionRouter.get('/:centerId/fire-trials/:fireTrialId/execution/shot-measurem
 
 executionRouter.post('/:centerId/fire-trials/:fireTrialId/execution/calibry-calculation', async (req, res, next) => {
   const procedure = req.query['procedure'];
-  if (procedure !== undefined && procedure !== 'CET_SEG_VEL' && procedure !== 'CET_MAO') {
+  if (
+    procedure !== undefined &&
+    procedure !== 'CET_SEG_VEL' &&
+    procedure !== 'CET_MAO' &&
+    procedure !== 'CET_PRES_MAN'
+  ) {
     res.status(400).json({ title: 'Invalid Calibry procedure', status: 400 });
     return;
   }

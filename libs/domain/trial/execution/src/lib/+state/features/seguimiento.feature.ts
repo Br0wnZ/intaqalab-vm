@@ -22,6 +22,7 @@ const initialState: SeguimientoSlice = {
   calibryRequests: {
     CET_SEG_VEL: { fireTrialId: null, isRecalculating: false, calculation: null, error: null },
     CET_MAO: { fireTrialId: null, isRecalculating: false, calculation: null, error: null },
+    CET_PRES_MAN: { fireTrialId: null, isRecalculating: false, calculation: null, error: null },
   },
   maoCalibryRevision: 0,
   seguimiento: {

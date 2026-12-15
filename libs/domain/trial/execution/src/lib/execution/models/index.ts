@@ -20,6 +20,7 @@ export type {
 
 // Equipment models
 export * from './equipment.models';
+export * from './equipment-sensors.models';
 export * from './armament-equipment.models';
 
 // Shot munition models (Widget 20)

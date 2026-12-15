@@ -1,36 +1,51 @@
 {
+  "calibryCalculation": {
+    "status": "UP_TO_DATE",
+    "calculatedAt": "2026-03-03T10:15:30Z",
+    "error": null
+  },
   "manometerPressuresData": [
     {
-      "pressureGaugeId": "6e5c0c80-1547-4ccf-92fa-ec4df8850f40",
-      "crusherId": "a4f3507a-a711-4741-b5dc-85e83d2d8b70",
-      "probeId": "3ebaa16a-f7d3-48f3-9f8f-b0148b133bb4",
-      "h1": 125.4,
+      "pressureGaugeId": 21805,
+      "curveId": 21806,
+      "crusherId": 21062,
+      "probeId": 21063,
+      "h1": 4808,
       "h1Unit": "UM",
-      "h2": 126.1,
+      "h2": 4809,
       "h2Unit": "UM",
-      "h3": 125.8,
+      "h3": 4810,
       "h3Unit": "UM",
-      "h4": 126.0,
+      "h4": 4811,
       "h4Unit": "UM",
-      "h5": 125.6,
+      "h5": 4812,
       "h5Unit": "UM",
-      "observations": "Lecturas registradas pendientes de cálculo en Calibry."
+      "observations": "Sin incidencias.",
+      "averageHeight": 4.81,
+      "averageHeightUnit": "MM",
+      "pressure": 3065.1346922749963,
+      "pressureUnit": "BAR"
     },
     {
-      "pressureGaugeId": "7f6d1d91-2658-4ddf-a305-fd5ef9961f51",
-      "crusherId": "b5f4618b-b822-4852-c6dc-96f94e3e9c81",
-      "probeId": "4fcbc17b-b8e4-59a0-a0f9-c125c4a44cc5",
-      "h1": 126.1,
+      "pressureGaugeId": 21811,
+      "curveId": 21813,
+      "crusherId": 21062,
+      "probeId": 21063,
+      "h1": 4818,
       "h1Unit": "UM",
-      "h2": null,
+      "h2": 4819,
       "h2Unit": "UM",
-      "h3": null,
+      "h3": 4820,
       "h3Unit": "UM",
-      "h4": null,
+      "h4": 4821,
       "h4Unit": "UM",
-      "h5": null,
+      "h5": 4822,
       "h5Unit": "UM",
-      "observations": null
+      "observations": null,
+      "averageHeight": 4.82,
+      "averageHeightUnit": "MM",
+      "pressure": 3035.406274,
+      "pressureUnit": "BAR"
     }
   ]
 }

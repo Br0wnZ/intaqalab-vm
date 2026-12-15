@@ -1,4 +1,5 @@
 import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
+import { DistanceUnitEnum, PressureUnitEnum } from '@intaqalab/models';
 
 import type { ManometerIntroductionState } from '../execution-state.models';
 
@@ -15,35 +16,30 @@ const initialState: ManometerIntroductionSlice = {
     estadoDisparo: 'EN_CURSO',
     manometerPressures: [],
     manometro: null,
+    curveId: null,
     crusher: null,
     micrometroPalpador: null,
     h1: null,
-    h1Unit: 'μm',
+    h1Unit: DistanceUnitEnum.UM,
     h2: null,
-    h2Unit: 'μm',
+    h2Unit: DistanceUnitEnum.UM,
     h3: null,
-    h3Unit: 'μm',
+    h3Unit: DistanceUnitEnum.UM,
     h4: null,
-    h4Unit: 'μm',
+    h4Unit: DistanceUnitEnum.UM,
     h5: null,
-    h5Unit: 'μm',
+    h5Unit: DistanceUnitEnum.UM,
     presion: null,
-    presionUnit: 'MPa',
+    presionUnit: PressureUnitEnum.BAR,
+    averageHeight: null,
+    averageHeightUnit: DistanceUnitEnum.MM,
+    calibryCalculation: null,
     observaciones: null,
     serieOptions: [],
     disparoOptions: [],
-    manometroOptions: [
-      { value: 'manometro-PN6-SN001', label: 'Manómetro PN6 / SN001' },
-      { value: 'manometro-PN10-SN002', label: 'Manómetro PN10 / SN002' },
-    ],
-    crusherOptions: [
-      { value: 'crusher-cobre-SN101', label: 'Crusher Cobre / SN101' },
-      { value: 'crusher-plomo-SN102', label: 'Crusher Plomo / SN102' },
-    ],
-    micrometroPalpadorOptions: [
-      { value: 'micrometro-SN201', label: 'Micrómetro palpador / SN201' },
-      { value: 'micrometro-SN202', label: 'Micrómetro palpador / SN202' },
-    ],
+    manometroOptions: [],
+    crusherOptions: [],
+    micrometroPalpadorOptions: [],
   },
 };
 
@@ -87,9 +83,12 @@ export function withManometerIntroduction() {
           const currentEntries = state.manometerIntroduction.manometerPressures;
           const entryIndex = currentEntries.findIndex(
             (currentEntry) =>
-              currentEntry.pressureGaugeId === entry.pressureGaugeId &&
-              currentEntry.crusherId === entry.crusherId &&
-              currentEntry.probeId === entry.probeId,
+              (entry.pressureGaugeId !== null && entry.pressureGaugeId !== undefined
+                ? currentEntry.pressureGaugeId === entry.pressureGaugeId
+                : (currentEntry.pressureGaugeId === null || currentEntry.pressureGaugeId === undefined) &&
+                  currentEntry.curveId === entry.curveId &&
+                  currentEntry.crusherId === entry.crusherId &&
+                  currentEntry.probeId === entry.probeId),
           );
           const nextEntries = [...currentEntries];
 

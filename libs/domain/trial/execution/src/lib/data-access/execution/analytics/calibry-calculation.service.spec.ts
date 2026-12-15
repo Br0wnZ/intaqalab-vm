@@ -25,7 +25,7 @@ describe('CalibryCalculationService', () => {
 
   afterEach(() => httpTesting.verify());
 
-  it.each(['CET_SEG_VEL', 'CET_MAO'] as const)(
+  it.each(['CET_SEG_VEL', 'CET_MAO', 'CET_PRES_MAN'] as const)(
     'posts %s without a request body and unwraps the array',
     async (procedure) => {
       const calculation = {

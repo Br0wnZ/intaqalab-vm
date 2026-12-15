@@ -224,6 +224,7 @@ describe('Execution', () => {
     const equipmentPlanningService = {
       load: vi.fn(),
       trialMeasuresResource: {
+        hasValue: () => true,
         value: () => ({
           series: [
             {
@@ -664,7 +665,11 @@ describe('Execution', () => {
             provide: EquipmentPlanningService,
             useValue: {
               load: vi.fn(),
-              trialMeasuresResource: { status: signal('resolved'), value: () => ({ series: [] }) },
+              trialMeasuresResource: {
+                status: signal('resolved'),
+                hasValue: () => true,
+                value: () => ({ series: [] }),
+              },
               catalogResource: { status: signal('resolved'), value: () => ({ items: [] }) },
               catalog: () => [],
               isLoading: () => false,

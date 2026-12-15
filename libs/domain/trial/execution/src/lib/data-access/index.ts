@@ -46,6 +46,7 @@ export * from './execution/readiness/jlt-preparation.service';
 
 export * from './execution/preferences/widget-preferences.service';
 export * from './execution/equipment/equipment-selection.service';
+export * from './execution/equipment/equipment-sensors.service';
 export * from './execution/equipment/armament-catalog.service';
 
 export * from './execution/analytics/propellant-charge.service';

@@ -2,7 +2,12 @@ import { Role } from '@intaqalab/core';
 import { QualificationTypeEnum } from '@intaqalab/models';
 import { describe, expect, it } from 'vitest';
 
-import { EquipmentMagnitudeTagEnum, EquipmentTypeEnum, type PlanningMagnitudeSelection } from '../models';
+import {
+  EquipmentMagnitudeTagEnum,
+  EquipmentTypeEnum,
+  type PlanningMagnitudeSelection,
+  type TagTableState,
+} from '../models';
 import {
   TAG_CONFIGS,
   apiToDialogFormat,
@@ -205,7 +210,7 @@ describe('equipment row validation', () => {
   it('should require all physical equipment, a series and a shot for edited rows', () => {
     const tag = TAG_CONFIGS.find((config) => config.id === EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL);
     if (!tag) throw new Error('Velocity tag missing');
-    const states = {
+    const states: Record<string, TagTableState> = {
       [tag.id]: {
         rows: [{ rowId: 'row-1', fieldValues: { radar_doppler: '1' }, series: ['s1'], disparos: ['d1'] }],
         nextId: 2,
@@ -218,10 +223,33 @@ describe('equipment row validation', () => {
     expect(hasIncompleteEquipmentRows(states, [tag])).toBe(false);
   });
 
+  it('should allow manometer equipment without an assigned crusher and require a probe', () => {
+    const tag = TAG_CONFIGS.find((config) => config.id === EquipmentMagnitudeTagEnum.PRESION_MANOMETROS);
+    if (!tag) throw new Error('Manometer pressure tag missing');
+    const states = {
+      [tag.id]: {
+        rows: [
+          {
+            rowId: 'row-1',
+            fieldValues: { manometro: 'gauge-1', palpador: 'probe-1' },
+            series: ['s1'],
+            disparos: ['d1'],
+          },
+        ],
+        nextId: 2,
+        pageIndex: 0,
+      },
+    };
+
+    expect(hasIncompleteEquipmentRows(states, [tag])).toBe(false);
+    states[tag.id].rows[0].fieldValues['palpador'] = '';
+    expect(hasIncompleteEquipmentRows(states, [tag])).toBe(true);
+  });
+
   it('should reject video channels outside 1-32 and ignore untouched rows', () => {
     const tag = TAG_CONFIGS.find((config) => config.id === EquipmentMagnitudeTagEnum.VIDEO_AV);
     if (!tag) throw new Error('Video tag missing');
-    const states = {
+    const states: Record<string, TagTableState> = {
       [tag.id]: {
         rows: [{ rowId: 'row-1', fieldValues: {}, series: [], disparos: [] }],
         nextId: 2,

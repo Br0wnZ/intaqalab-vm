@@ -6,7 +6,7 @@ export interface CalibryCalculation {
   error: { code: string; message: string } | null;
 }
 
-export type CalibryProcedure = 'CET_SEG_VEL' | 'CET_MAO';
+export type CalibryProcedure = 'CET_SEG_VEL' | 'CET_MAO' | 'CET_PRES_MAN';
 
 export interface CalibryProcedureCalculation extends CalibryCalculation {
   procedure: CalibryProcedure;

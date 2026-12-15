@@ -1,8 +1,9 @@
-import type { CadenceUnitEnum, PressureUnitEnum, SpeedUnitEnum } from '@intaqalab/models';
+import type { CadenceUnitEnum, DistanceUnitEnum, PressureUnitEnum, SpeedUnitEnum } from '@intaqalab/models';
 
 import type {
   EquipmentItemSelection,
   EquipmentMagnitudeSelectionGroup,
+  CalibryCalculation,
   ShotDifferentialPressureData,
   ShotManometerPressures,
   ShotMunitionResponse,
@@ -853,21 +854,25 @@ export interface ManometerIntroductionState {
   estadoDisparo: 'EN_CURSO' | 'PENDIENTE' | 'EJECUTADA' | null;
   manometerPressures: ShotManometerPressures[];
   manometro: string | null;
+  curveId: string | null;
   crusher: string | null;
   micrometroPalpador: string | null;
   h1: number | null;
-  h1Unit: string;
+  h1Unit: DistanceUnitEnum;
   h2: number | null;
-  h2Unit: string;
+  h2Unit: DistanceUnitEnum;
   h3: number | null;
-  h3Unit: string;
+  h3Unit: DistanceUnitEnum;
   h4: number | null;
-  h4Unit: string;
+  h4Unit: DistanceUnitEnum;
   h5: number | null;
-  h5Unit: string;
+  h5Unit: DistanceUnitEnum;
   /** Presión calculada (de tablas Calibry) */
   presion: number | null;
-  presionUnit: string;
+  presionUnit: PressureUnitEnum;
+  averageHeight: number | null;
+  averageHeightUnit: DistanceUnitEnum;
+  calibryCalculation: CalibryCalculation | null;
   observaciones: string | null;
   serieOptions: { value: string; label: string }[];
   disparoOptions: { value: string; label: string }[];

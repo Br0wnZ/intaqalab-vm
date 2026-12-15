@@ -28,6 +28,13 @@ describe('Calibry calculation dispatcher', () => {
     expect(afterCalculation).not.toHaveProperty('procedure');
   });
 
+  it('calculates CET_PRES_MAN independently', async () => {
+    const pending = recalculateCalibryCalculation('trial-manometer', 'CET_PRES_MAN');
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(await pending).toMatchObject([{ procedure: 'CET_PRES_MAN', status: 'UP_TO_DATE' }]);
+  });
+
   it('isolates procedures and trials and returns both when procedure is omitted', async () => {
     const fallback = { status: 'PENDING' as const, calculatedAt: null, error: null };
     const pending = recalculateCalibryCalculation('trial-mao-only', 'CET_MAO');

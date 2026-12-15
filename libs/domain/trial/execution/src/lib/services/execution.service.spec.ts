@@ -1712,11 +1712,13 @@ describe('ExecutionService', () => {
     const seriesId = 'series-21';
     const shotId = 'shot-21';
     const mockManometerResponse: ShotManometerPressuresResponse = {
+      calibryCalculation: { status: 'UP_TO_DATE', calculatedAt: '2026-03-03T10:15:30Z', error: null },
       manometerPressuresData: [
         {
-          pressureGaugeId: '6e5c0c80-1547-4ccf-92fa-ec4df8850f40',
-          crusherId: 'a4f3507a-a711-4741-b5dc-85e83d2d8b70',
-          probeId: '3ebaa16a-f7d3-48f3-9f8f-b0148b133bb4',
+          pressureGaugeId: 21805,
+          curveId: 21806,
+          crusherId: 21062,
+          probeId: 21063,
           h1: 125.4,
           h1Unit: DistanceUnitEnum.UM,
           h2: 126.1,
@@ -1728,6 +1730,10 @@ describe('ExecutionService', () => {
           h5: 125.6,
           h5Unit: DistanceUnitEnum.UM,
           observations: 'Lecturas registradas',
+          averageHeight: 4.81,
+          averageHeightUnit: DistanceUnitEnum.MM,
+          pressure: 3065.1346922749963,
+          pressureUnit: 'BAR',
         },
       ],
     };
@@ -1762,9 +1768,10 @@ describe('ExecutionService', () => {
     // setShotManometerPressures (httpResource)
     const updateBody: ShotManometerPressuresRequest = [
       {
-        pressureGaugeId: '6e5c0c80-1547-4ccf-92fa-ec4df8850f40',
-        crusherId: 'a4f3507a-a711-4741-b5dc-85e83d2d8b70',
-        probeId: '3ebaa16a-f7d3-48f3-9f8f-b0148b133bb4',
+        pressureGaugeId: 21805,
+        curveId: 21806,
+        crusherId: 21062,
+        probeId: 21063,
         h1: 125.4,
         h1Unit: DistanceUnitEnum.UM,
         h2: 126.1,

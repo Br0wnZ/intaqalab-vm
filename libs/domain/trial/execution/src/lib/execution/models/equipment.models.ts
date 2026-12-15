@@ -227,6 +227,7 @@ export type TagFieldConfig = {
   /** Maps to item.categoryId in data.items for options */
   sourceCategoryId: EquipmentTypeEnum | string | '';
   type: 'select' | 'number';
+  optional?: boolean;
   maxValue?: number;
 };
 
