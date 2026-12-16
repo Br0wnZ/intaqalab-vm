@@ -104,6 +104,8 @@ export function injectShotFormLock(
   const readOnly = computed(() => {
     const { serie, disparo } = getSelection();
     const capabilities = store?.executionCapabilities();
+    if (capabilities?.isReadOnly) return true;
+
     if (allowUnfiredShots || (allowBeforeExecution && store && !store.isExecutionStarted())) {
       return !serie || !disparo || selectedShotProgress()?.status === 'FIRED' || !capabilities?.canEditSetup;
     }

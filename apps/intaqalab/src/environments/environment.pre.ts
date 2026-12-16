@@ -7,6 +7,7 @@ export const environment: AppEnvironment = {
   features: {
     ...baseEnvironment.features,
     enableExecution: false,
+    enableEventLog: false,
   },
   authConfig: {
     ...baseEnvironment.authConfig,

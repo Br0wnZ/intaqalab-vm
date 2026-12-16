@@ -24,6 +24,7 @@ export type ApiEndpointKey = (typeof Endpoints)[keyof typeof Endpoints];
 export interface AppFeatures {
   enableTabsNavigation: boolean;
   enableExecution: boolean;
+  enableEventLog: boolean;
 }
 
 export interface AppEnvironment {

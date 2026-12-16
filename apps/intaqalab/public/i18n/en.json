@@ -1279,6 +1279,10 @@
     "ACTION_START": "Start execution",
     "ACTION_STOP": "Interrupt execution",
     "ACTION_VIEW_MODIFICATIONS": "View modifications",
+    "ACTION_GENERATE_REPORT": "Generate report",
+    "REPORT_GENERATION": {
+      "INFO": "The report is being generated for trial {{trialNumber}}. Once generated, it will be available at: <a href=\"/trial/list?planning=true\">Trial list</a>"
+    },
     "ADD": "Add",
     "CATEGORIES": {
       "BALISTICA": "Ballistics",
@@ -2576,7 +2580,11 @@
         "TITLE": "Serie {{index}} - {{name}}",
         "add_munition": "Add ammunition"
       },
-      "TITLE": "Ammunition"
+      "TITLE": "Ammunition",
+      "VALIDATION": {
+        "ASSIGNED_SHOTS_REQUIRED": "Select at least one associated shot",
+        "DENOMINATION_REQUIRED": "Denomination is required"
+      }
     },
     "RATING_CRITERIA": {
       "COLUMNS": {

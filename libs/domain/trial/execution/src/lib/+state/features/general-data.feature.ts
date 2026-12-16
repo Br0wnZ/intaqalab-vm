@@ -99,11 +99,6 @@ export function withGeneralData() {
 
         securityCountdownError: computed(() => securityCountdownService.securityCountdownResource.error()),
 
-        /**
-         * Indica si la prueba está en un estado de solo lectura
-         * (Ejecutada, Finalizando, Cerrada o Cancelada).
-         * Cuando es `true`, todos los widgets de entrada deben ser no editables.
-         */
         /** Capacidades de edición derivadas del estado de la prueba y de la ejecución activa. */
         executionCapabilities: computed(() =>
           resolveTrialExecutionCapabilities(store.fireTrial()?.status, {

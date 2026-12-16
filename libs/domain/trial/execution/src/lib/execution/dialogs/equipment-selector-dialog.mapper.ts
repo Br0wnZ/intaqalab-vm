@@ -48,6 +48,11 @@ export const TOPOGRAPHY_ROLES: Role[] = [
 
 // ── Canonical Tag Definitions ─────────────────────────────────────────────────
 
+export const CHANNEL_OPTIONS = Array.from({ length: 32 }, (_, index) => ({
+  id: String(index + 1),
+  label: String(index + 1),
+}));
+
 export const TAG_CONFIGS: TagConfig[] = [
   {
     id: EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL,
@@ -121,7 +126,7 @@ export const TAG_CONFIGS: TagConfig[] = [
         type: 'select',
       },
       { key: 'grabador', label: 'Grabador', sourceCategoryId: EquipmentTypeEnum.RECORDER, type: 'select' },
-      { key: 'canal', label: 'Canal (01 al 32)', sourceCategoryId: '', type: 'number', maxValue: 32 },
+      { key: 'canal', label: 'Canal (01 al 32)', sourceCategoryId: 'canal', type: 'select' },
       { key: 'magnitud', label: 'Magnitud', sourceCategoryId: 'magnitud', type: 'select' },
     ],
   },
@@ -142,7 +147,7 @@ export const TAG_CONFIGS: TagConfig[] = [
         sourceCategoryId: EquipmentTypeEnum.RECORDER,
         type: 'select',
       },
-      { key: 'canal', label: 'Canal (01 al 32)', sourceCategoryId: '', type: 'number', maxValue: 32 },
+      { key: 'canal', label: 'Canal (01 al 32)', sourceCategoryId: 'canal', type: 'select' },
       { key: 'magnitud', label: 'Magnitud', sourceCategoryId: 'magnitud', type: 'select' },
     ],
   },
@@ -409,7 +414,7 @@ export function hasIncompleteEquipmentRows(
 
       if (tag.fields.some((field) => field.key === 'canal')) {
         const channel = Number(row.fieldValues['canal']);
-        return !Number.isInteger(channel) || channel < 1 || channel > 32;
+        return !Number.isInteger(channel) || channel < 1 || channel > CHANNEL_OPTIONS.length;
       }
 
       return false;

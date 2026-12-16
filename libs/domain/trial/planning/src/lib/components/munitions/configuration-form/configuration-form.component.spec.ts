@@ -509,6 +509,116 @@ describe('ConfigurationFormComponent', () => {
   });
 
   describe('Validations', () => {
+    it('should show the required munition type error after blur and clear it after selection', async () => {
+      const user = userEvent.setup();
+      const view = await render(ConfigurationFormComponent, {
+        providers: [...defaultProviders, provideTranslateService()],
+        componentInputs: { config: defaultConfig, configIndex: 0 },
+      });
+      const loader = TestbedHarnessEnvironment.loader(view.fixture);
+      const [munitionType] = await loader.getAllHarnesses(MatSelectHarness);
+      if (!munitionType) throw new Error('Munition type select not found');
+      const errorKey = 'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.VALIDATION.MUNITION_TYPE_REQUIRED';
+
+      expect(screen.queryByText(errorKey)).not.toBeInTheDocument();
+      await munitionType.focus();
+      await munitionType.blur();
+
+      expect(await screen.findByText(errorKey)).toBeVisible();
+      expect(screen.getByTestId('munition-type-select')).toHaveAttribute('aria-invalid', 'true');
+
+      await munitionType.open();
+      await user.click(screen.getByRole('option', { name: 'Tipo 1' }));
+
+      expect(screen.queryByText(errorKey)).not.toBeInTheDocument();
+      expect(screen.getByTestId('denomination-select')).not.toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('should show the required denomination error after blur and clear it after selection', async () => {
+      const user = userEvent.setup();
+      const view = await render(ConfigurationFormComponent, {
+        providers: [...defaultProviders, provideTranslateService()],
+        componentInputs: {
+          config: { ...defaultConfig, munitionTypeId: 'type-1' },
+          configIndex: 0,
+        },
+      });
+      const loader = TestbedHarnessEnvironment.loader(view.fixture);
+      const [, denomination] = await loader.getAllHarnesses(MatSelectHarness);
+      if (!denomination) throw new Error('Denomination select not found');
+      const errorKey = 'TRIAL_PLANNING.MUNITIONS.VALIDATION.DENOMINATION_REQUIRED';
+
+      expect(screen.queryByText(errorKey)).not.toBeInTheDocument();
+      await denomination.focus();
+      await denomination.blur();
+
+      expect(await screen.findByText(errorKey)).toBeVisible();
+      expect(screen.getByTestId('denomination-select')).toHaveAttribute('aria-invalid', 'true');
+
+      await denomination.open();
+      await user.click(screen.getByRole('option', { name: 'Denominación 1' }));
+
+      expect(screen.queryByText(errorKey)).not.toBeInTheDocument();
+    });
+
+    it('should show the required shots error after deselecting all shots and clear it after selection', async () => {
+      const user = userEvent.setup();
+      const view = await render(ConfigurationFormComponent, {
+        providers: [...defaultProviders, provideTranslateService()],
+        componentInputs: {
+          config: { ...defaultConfig, assignedShotIds: ['shot-1'] },
+          configIndex: 0,
+          shots: [{ id: 'shot-1', globalNumber: 1, observation: '' }],
+        },
+      });
+      const loader = TestbedHarnessEnvironment.loader(view.fixture);
+      const [, , shotsSelect] = await loader.getAllHarnesses(MatSelectHarness);
+      if (!shotsSelect) throw new Error('Associated shots select not found');
+      const errorKey = 'TRIAL_PLANNING.MUNITIONS.VALIDATION.ASSIGNED_SHOTS_REQUIRED';
+
+      await shotsSelect.open();
+      await user.click(
+        screen.getByRole('checkbox', {
+          name: 'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.SELECT_ALL_SHOTS',
+        }),
+      );
+      await shotsSelect.close();
+      await shotsSelect.blur();
+
+      expect(view.fixture.componentInstance.config().assignedShotIds).toEqual([]);
+      expect(view.fixture.componentInstance.configForm.assignedShotIds().touched()).toBe(true);
+      expect(view.fixture.componentInstance.configForm.assignedShotIds().invalid()).toBe(true);
+      expect(await screen.findByText(errorKey)).toBeVisible();
+      expect(screen.getByTestId('assigned-shots-select')).toHaveAttribute('aria-invalid', 'true');
+
+      await shotsSelect.open();
+      await user.click(screen.getByRole('option', { name: '1', exact: true }));
+      await shotsSelect.close();
+
+      expect(screen.queryByText(errorKey)).not.toBeInTheDocument();
+      expect(view.fixture.componentInstance.config().assignedShotIds).toEqual(['shot-1']);
+    });
+
+    it('should not require munition type or denomination when components are valid', async () => {
+      const view = await render(ConfigurationFormComponent, {
+        providers: [...defaultProviders, provideTranslateService()],
+        componentInputs: {
+          config: { ...defaultConfig, selectedComponents: ['polvora'], batch: 'LOT-001', assignedShotIds: ['shot-1'] },
+          configIndex: 0,
+        },
+      });
+      const loader = TestbedHarnessEnvironment.loader(view.fixture);
+      const [munitionType] = await loader.getAllHarnesses(MatSelectHarness);
+      if (!munitionType) throw new Error('Munition type select not found');
+      await munitionType.focus();
+      await munitionType.blur();
+
+      expect(
+        screen.queryByText('TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.VALIDATION.MUNITION_TYPE_REQUIRED'),
+      ).not.toBeInTheDocument();
+      expect(view.fixture.componentInstance.configForm.denomination().valid()).toBe(true);
+    });
+
     it('should require denomination', async () => {
       const view = await render(ConfigurationFormComponent, {
         providers: [...defaultProviders, provideTranslateService()],
@@ -544,8 +654,9 @@ describe('ConfigurationFormComponent', () => {
     it('should be valid when required fields are completed', async () => {
       const validConfig: Configuration = {
         ...defaultConfig,
-        denomination: 'option1',
+        denomination: '1',
         batch: 'LOT-001',
+        assignedShotIds: ['shot-1'],
       };
 
       const view = await render(ConfigurationFormComponent, {

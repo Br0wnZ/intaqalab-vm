@@ -42,6 +42,7 @@ import type {
 import { WidgetStateService } from '../../services/widget-state.service';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { FormTouchDirective } from '../directives/form-touch.directive';
+import { uniqueEquipmentSelectorOptions, zipEquipmentSelectionRows } from '../utils/equipment-selector-options';
 import { createSelectionGuard, shotSelectionKey } from '../utils/selection-guard';
 import {
   buildDisparoOptions,
@@ -55,6 +56,7 @@ import { injectShotFormLock } from '../utils/shot-form-lock';
 import { injectManometerEquipments } from './inject-manometer-equipments';
 import type { InputFieldValue } from './manometer-introduction.mapper';
 import {
+  buildManometerEquipmentValue,
   buildShotManometerPressureData,
   buildShotManometerPressuresRequest,
   convertDistanceValue,
@@ -65,6 +67,7 @@ import {
   numToField,
   parseEquipmentId,
   parseNum,
+  splitManometerEquipmentValue,
 } from './manometer-introduction.mapper';
 
 export type { InputFieldValue };
@@ -157,7 +160,7 @@ export interface DataFormModel {
             mat-icon-button
             type="button"
             [attr.aria-label]="calibryActionLabelKey() | translate"
-            [disabled]="isRecalculatingCalibry() || !canRecalculateCalibry() || isDirty()"
+            [disabled]="isRecalculatingCalibry() || !canRecalculateCalibry() || isDirty() || readOnly()"
             (click)="recalculateCalibryCalculation()"
           >
             <mat-icon [class.animate-spin]="isRecalculatingCalibry()">sync</mat-icon>
@@ -187,44 +190,21 @@ export interface DataFormModel {
         <!-- Independent selectors and outputs -->
         <div class="flex-1 flex justify-evenly flex-col gap-4">
           <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2">
-            <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
-              <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.MANOMETRO_LABEL' | translate }}</mat-label>
+            <mat-form-field
+              appearance="outline"
+              floatLabel="always"
+              subscriptSizing="dynamic"
+              class="w-full col-span-2 md:col-span-3"
+            >
+              <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.EQUIPMENT_LABEL' | translate }}</mat-label>
               <mat-select
-                [id]="widgetId() + '-pressure-gauge'"
-                [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.MANOMETRO_PLACEHOLDER' | translate"
-                [value]="dataFormModel().manometro"
-                (selectionChange)="onManometerSelected($event.value)"
+                [id]="widgetId() + '-equipment'"
+                [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.EQUIPO_PLACEHOLDER' | translate"
+                [value]="manometerEquipmentValue()"
+                (selectionChange)="onEquipmentSelected($event.value)"
               >
-                @for (option of manometroOptions(); track option.id) {
-                  <mat-option [value]="option.id">{{ option.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-
-            <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
-              <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.CRUSHER_LABEL' | translate }}</mat-label>
-              <mat-select
-                [id]="widgetId() + '-crusher'"
-                [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.CRUSHER_PLACEHOLDER' | translate"
-                [value]="dataFormModel().crusher"
-                (selectionChange)="onCrusherSelected($event.value)"
-              >
-                @for (option of crusherOptions(); track option.id) {
-                  <mat-option [value]="option.id">{{ option.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-
-            <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
-              <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.MICROMETRO_LABEL' | translate }}</mat-label>
-              <mat-select
-                [id]="widgetId() + '-probe'"
-                [placeholder]="'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.MICROMETRO_PLACEHOLDER' | translate"
-                [value]="dataFormModel().micrometroPalpador"
-                (selectionChange)="onProbeSelected($event.value)"
-              >
-                @for (option of micrometroPalpadorOptions(); track option.id) {
-                  <mat-option [value]="option.id">{{ option.label }}</mat-option>
+                @for (option of equipmentOptions(); track option.value) {
+                  <mat-option [value]="option.value">{{ option.label }}</mat-option>
                 }
               </mat-select>
             </mat-form-field>
@@ -519,15 +499,46 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
     }),
   );
 
-  protected readonly manometroOptions = computed(
-    () => this.#manometerEquipments.optionsByCategory()[EquipmentTypeEnum.PRESSURE_GAUGE] ?? [],
-  );
-  protected readonly crusherOptions = computed(
-    () => this.#manometerEquipments.optionsByCategory()[EquipmentTypeEnum.CRUSHER] ?? [],
-  );
-  protected readonly micrometroPalpadorOptions = computed(
-    () => this.#manometerEquipments.optionsByCategory()[EquipmentTypeEnum.PROBE] ?? [],
-  );
+  protected readonly manometerEquipmentValue = computed(() => {
+    const { manometro, crusher, micrometroPalpador } = this.dataFormModel();
+    return buildManometerEquipmentValue(manometro, crusher, micrometroPalpador);
+  });
+  protected readonly equipmentOptions = computed(() => {
+    const optionsByCategory = this.#manometerEquipments.optionsByCategory();
+    const pressureGauges = optionsByCategory[EquipmentTypeEnum.PRESSURE_GAUGE] ?? [];
+    const crushers = optionsByCategory[EquipmentTypeEnum.CRUSHER] ?? [];
+    const probes = optionsByCategory[EquipmentTypeEnum.PROBE] ?? [];
+    const assignedOptions = zipEquipmentSelectionRows([pressureGauges, crushers, probes]).flatMap(
+      ([pressureGauge, crusher, probe]) => {
+        if (!pressureGauge || !probe) return [];
+        const value = buildManometerEquipmentValue(pressureGauge.id, crusher?.id ?? null, probe.id);
+        if (!value) return [];
+        return [{ value, label: [pressureGauge.label, crusher?.label, probe.label].filter(Boolean).join(' / ') }];
+      },
+    );
+    const configuredOptions = this.#store.manometerIntroduction().manometerPressures.flatMap((entry) => {
+      if (
+        entry.pressureGaugeId === null ||
+        entry.pressureGaugeId === undefined ||
+        entry.probeId === null ||
+        entry.probeId === undefined
+      ) {
+        return [];
+      }
+      const pressureGaugeId = String(entry.pressureGaugeId);
+      const crusherId = entry.crusherId === null || entry.crusherId === undefined ? null : String(entry.crusherId);
+      const probeId = String(entry.probeId);
+      const value = buildManometerEquipmentValue(pressureGaugeId, crusherId, probeId);
+      if (!value) return [];
+      const pressureGaugeLabel =
+        pressureGauges.find((option) => option.id === pressureGaugeId)?.label ?? pressureGaugeId;
+      const crusherLabel = crusherId ? (crushers.find((option) => option.id === crusherId)?.label ?? crusherId) : null;
+      const probeLabel = probes.find((option) => option.id === probeId)?.label ?? probeId;
+      return [{ value, label: [pressureGaugeLabel, crusherLabel, probeLabel].filter(Boolean).join(' / ') }];
+    });
+
+    return uniqueEquipmentSelectorOptions([...configuredOptions, ...assignedOptions]);
+  });
 
   // ── Read-only outputs ──────────────────────────────────────────────────────
   protected readonly presionDisplay = computed(() => {
@@ -735,50 +746,42 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
     void this.#loadSelectedShotData();
   }
 
-  onManometerSelected(manometerId: string | null): void {
-    const previous = this.dataFormModel();
-    if (previous.manometro === manometerId) return;
+  onEquipmentSelected(value: string | null): void {
+    const selection = splitManometerEquipmentValue(value);
+    if (this.manometerEquipmentValue() === value) return;
     this.#syncCurrentDraftToStore();
 
-    const entry = manometerId
-      ? this.#store
+    const entry = selection.manometro
+      ? (this.#store
           .manometerIntroduction()
-          .manometerPressures.find((pressure) => String(pressure.pressureGaugeId) === manometerId)
+          .manometerPressures.find(
+            (pressure) =>
+              String(pressure.pressureGaugeId) === selection.manometro &&
+              (pressure.crusherId === null || pressure.crusherId === undefined ? null : String(pressure.crusherId)) ===
+                selection.crusher &&
+              (pressure.probeId === null || pressure.probeId === undefined ? null : String(pressure.probeId)) ===
+                selection.micrometroPalpador,
+          ) ??
+        this.#store
+          .manometerIntroduction()
+          .manometerPressures.find((pressure) => String(pressure.pressureGaugeId) === selection.manometro))
       : undefined;
     if (entry) {
       const currentRows = this.#store.manometerIntroduction().manometerPressures;
       this.#store.setManometerPressures(
         currentRows.map((row) => ({
           ...row,
-          crusherId: entry.crusherId ?? null,
-          probeId: entry.probeId ?? null,
+          crusherId: parseEquipmentId(selection.crusher),
+          probeId: parseEquipmentId(selection.micrometroPalpador),
         })),
       );
     }
-    this.#applyDataToForm(entry, manometerId);
-    if (!entry) {
-      this.dataFormModel.update((current) => ({
-        ...current,
-        crusher: previous.crusher,
-        micrometroPalpador: previous.micrometroPalpador,
-      }));
-    }
-    this.#syncCurrentDraftToStore();
-  }
-
-  onCrusherSelected(crusherId: string | null): void {
-    const storedRows = this.#store.manometerIntroduction().manometerPressures;
-    this.#store.setManometerPressures(
-      storedRows.map((entry) => ({ ...entry, crusherId: parseEquipmentId(crusherId) })),
-    );
-    this.dataFormModel.update((current) => ({ ...current, crusher: crusherId }));
-    this.#syncCurrentDraftToStore();
-  }
-
-  onProbeSelected(probeId: string | null): void {
-    const storedRows = this.#store.manometerIntroduction().manometerPressures;
-    this.#store.setManometerPressures(storedRows.map((entry) => ({ ...entry, probeId: parseEquipmentId(probeId) })));
-    this.dataFormModel.update((current) => ({ ...current, micrometroPalpador: probeId }));
+    this.#applyDataToForm(entry, selection.manometro);
+    this.dataFormModel.update((current) => ({
+      ...current,
+      crusher: selection.crusher,
+      micrometroPalpador: selection.micrometroPalpador,
+    }));
     this.#syncCurrentDraftToStore();
   }
 
@@ -884,6 +887,8 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
   }
 
   protected async recalculateCalibryCalculation(): Promise<void> {
+    if (this.readOnly()) return;
+
     const fireTrialId = this.#store.fireTrialId();
     const { serie, disparo } = this.selectorFormModel();
     const selectionKey = this.#selectionKey();
@@ -929,9 +934,10 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
         return;
       }
       const cached = this.#store.manometerPressureDrafts()[this.#manometerDraftKey(serie, disparo)];
-      this.#applyRemoteShotData(
-        cached ? { calibryCalculation: response.calibryCalculation, manometerPressuresData: cached } : response,
-      );
+      this.#applyRemoteShotData({
+        ...response,
+        manometerPressuresData: this.#mergeCachedDraftWithRemoteData(cached, extractManometerPressuresData(response)),
+      });
     } catch {
       if (!ticket.isFresh(selectionKey)) {
         return;
@@ -939,6 +945,68 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
       const cached = this.#store.manometerPressureDrafts()[this.#manometerDraftKey(serie, disparo)];
       this.#applyRemoteShotData({ manometerPressuresData: cached ?? null });
     }
+  }
+
+  #mergeCachedDraftWithRemoteData(
+    cached: ShotManometerPressures[] | undefined,
+    remote: ShotManometerPressures[],
+  ): ShotManometerPressures[] {
+    if (!cached?.length) return remote;
+
+    const mergedRemote = remote.map((remoteEntry) => {
+      const draft = cached.find((cachedEntry) => this.#sameManometerIdentity(cachedEntry, remoteEntry));
+      if (!draft) return remoteEntry;
+
+      const merged = { ...remoteEntry, ...draft };
+      if (!this.#sameManometerInputs(draft, remoteEntry)) {
+        return { ...merged, averageHeight: null, pressure: null };
+      }
+
+      return {
+        ...merged,
+        averageHeight: remoteEntry.averageHeight,
+        averageHeightUnit: remoteEntry.averageHeightUnit,
+        pressure: remoteEntry.pressure,
+        pressureUnit: remoteEntry.pressureUnit,
+      };
+    });
+    const draftOnly = cached.filter(
+      (draft) => !remote.some((remoteEntry) => this.#sameManometerIdentity(draft, remoteEntry)),
+    );
+
+    return [...mergedRemote, ...draftOnly];
+  }
+
+  #sameManometerIdentity(first: ShotManometerPressures, second: ShotManometerPressures): boolean {
+    if (first.pressureGaugeId !== null && first.pressureGaugeId !== undefined) {
+      return first.pressureGaugeId === second.pressureGaugeId;
+    }
+    return (
+      (second.pressureGaugeId === null || second.pressureGaugeId === undefined) &&
+      (first.curveId ?? null) === (second.curveId ?? null) &&
+      (first.crusherId ?? null) === (second.crusherId ?? null) &&
+      (first.probeId ?? null) === (second.probeId ?? null)
+    );
+  }
+
+  #sameManometerInputs(first: ShotManometerPressures, second: ShotManometerPressures): boolean {
+    return (
+      (first.pressureGaugeId ?? null) === (second.pressureGaugeId ?? null) &&
+      (first.curveId ?? null) === (second.curveId ?? null) &&
+      (first.crusherId ?? null) === (second.crusherId ?? null) &&
+      (first.probeId ?? null) === (second.probeId ?? null) &&
+      (first.h1 ?? null) === (second.h1 ?? null) &&
+      (first.h1Unit ?? DistanceUnitEnum.UM) === (second.h1Unit ?? DistanceUnitEnum.UM) &&
+      (first.h2 ?? null) === (second.h2 ?? null) &&
+      (first.h2Unit ?? DistanceUnitEnum.UM) === (second.h2Unit ?? DistanceUnitEnum.UM) &&
+      (first.h3 ?? null) === (second.h3 ?? null) &&
+      (first.h3Unit ?? DistanceUnitEnum.UM) === (second.h3Unit ?? DistanceUnitEnum.UM) &&
+      (first.h4 ?? null) === (second.h4 ?? null) &&
+      (first.h4Unit ?? DistanceUnitEnum.UM) === (second.h4Unit ?? DistanceUnitEnum.UM) &&
+      (first.h5 ?? null) === (second.h5 ?? null) &&
+      (first.h5Unit ?? DistanceUnitEnum.UM) === (second.h5Unit ?? DistanceUnitEnum.UM) &&
+      (first.observations ?? null) === (second.observations ?? null)
+    );
   }
 
   #syncSelectionToStore(serie: string | null, disparo: string | null): void {

@@ -15,6 +15,10 @@ Sistema centralizado de gestión de widgets para el grid de ejecución. Incluye:
 
 Esta clasificación funcional indica en qué momento de la prueba se informan o editan datos con cada widget. Debe considerarse al diseñar, modificar o analizar widgets de ejecución, además de consultar su implementación y las reglas de permisos/guardado existentes.
 
+**No confundir fase funcional del widget con estado global de la prueba.** El ciclo canónico y permisos por estado están en [ADR-032: Trial Execution Lifecycle and Status Semantics](adrs/032-trial-execution-lifecycle.md). «En curso» es una agrupación funcional: globalmente incluye `STARTED`, `IN_PROGRESS` e `INTERRUPTED`; runtime `PAUSED` puede mostrarse en esa fase, pero no es `TrialStatus`. `EXECUTED` significa que todos los disparos se realizaron, `ANALYZING` es autorización de datos por jefes de unidad, `FINALIZING` genera el informe y `CLOSED` significa informe generado/prueba finalizada. El progreso `PENDING` / `ACTIVE` / `FIRED` aplica a cada disparo, no a toda la prueba.
+
+La edición global debe derivarse de `resolveTrialExecutionCapabilities().isReadOnly` y aplicarse sobre todos los widgets, sin depender de que haya disparo seleccionado. Combinar ese bloqueo con `injectShotFormLock`; nunca duplicar allow-lists de estados en widgets. W3 permite navegar disparos para consulta en `IN_PROGRESS`, `PLANNED`, `EXECUTED`, `CLOSED` y `UNDER_REVIEW`, pero confirma selección solo en `IN_PROGRESS`/`PLANNED`; disparar exige `canFireShot`, runtime y readiness.
+
 > **Numeración W01–W32:** referencia funcional para desarrolladores y Harness AI. No es el valor de `WidgetId`, ni define orden de carga, prioridad o secuencia de ejecución. `WidgetId` y, para Preparación técnica, `techProfile` siguen siendo las referencias del código.
 
 ### Antes de iniciar la prueba — ejecución planificada, no en curso

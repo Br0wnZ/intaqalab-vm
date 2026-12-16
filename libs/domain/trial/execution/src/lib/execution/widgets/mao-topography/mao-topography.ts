@@ -114,7 +114,7 @@ interface MaoTopographySelectForm {
             class="!w-7 !h-7 !p-0 flex items-center justify-center text-client-primary hover:text-client-primary/80"
             [attr.aria-label]="calibryActionLabelKey() | translate"
             [matTooltip]="calibryActionLabelKey() | translate"
-            [disabled]="isRecalculatingCalibry() || !canRecalculateCalibry() || isDirty()"
+            [disabled]="isRecalculatingCalibry() || !canRecalculateCalibry() || isDirty() || isTrialReadOnly()"
             (click)="recalculateCalibryCalculation()"
           >
             <mat-icon class="!text-[18px] !w-[18px] !h-[18px]" [class.animate-spin]="isRecalculatingCalibry()">
@@ -129,7 +129,7 @@ interface MaoTopographySelectForm {
         }
 
         <!-- Aplicar configuración masiva -->
-        <button mat-flat-button color="primary" type="button" (click)="openMassConfig()">
+        <button mat-flat-button color="primary" type="button" [disabled]="isTrialReadOnly()" (click)="openMassConfig()">
           {{ 'TRIAL_EXECUTION.WIDGETS.MAO_TOPOGRAPHY.MASS_CONFIG_BTN' | translate }}
         </button>
 
@@ -214,6 +214,7 @@ export class MaoTopography extends BaseFormWidgetComponent {
   readonly #conditionsService = inject(PlanningConditionsService);
   readonly #userRoles = injectCurrentUserRole();
   readonly #isDesEnvironment = isDesEnvironment();
+  protected readonly isTrialReadOnly = computed(() => this.#store.isTrialReadOnly());
 
   protected readonly canShowCalibryControls = computed(
     () => this.#isDesEnvironment && this.#userRoles().includes(Role.INTAQALAB_ADMIN),
@@ -365,7 +366,7 @@ export class MaoTopography extends BaseFormWidgetComponent {
 
   protected recalculateCalibryCalculation(): void {
     const fireTrialId = this.#store.fireTrialId();
-    if (!this.canRecalculateCalibry() || !fireTrialId || this.isDirty()) return;
+    if (this.isTrialReadOnly() || !this.canRecalculateCalibry() || !fireTrialId || this.isDirty()) return;
     void this.#store.recalculateCalibryCalculation(fireTrialId, 'CET_MAO');
   }
 
@@ -529,6 +530,8 @@ export class MaoTopography extends BaseFormWidgetComponent {
   }
 
   async openMassConfig(): Promise<void> {
+    if (this.isTrialReadOnly()) return;
+
     const pieza = fromPosition(this.piezaPosition());
     const blanco = fromPosition(this.blancoPosition());
     const current = {

@@ -6,6 +6,7 @@ import { Role } from '@intaqalab/core';
 import { TrialStatus } from '@intaqalab/models';
 import { TranslateService, provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
 import { render, screen } from '@testing-library/angular';
+import { ToastrService } from 'ngx-toastr';
 import { firstValueFrom, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -14,7 +15,15 @@ import { ExecutionHeader } from './execution-header';
 
 class HeaderTranslateLoader {
   getTranslation() {
-    return of({ UTILS_TRIALS: { TRIAL_STATUS: { IN_PROGRESS: 'En curso' } } });
+    return of({
+      UTILS_TRIALS: { TRIAL_STATUS: { IN_PROGRESS: 'En curso' } },
+      TRIAL_EXECUTION: {
+        ACTION_GENERATE_REPORT: 'Generar informe',
+        REPORT_GENERATION: {
+          INFO: 'Se está generando el informe para la prueba {{trialNumber}}. Una vez generado se podrá consultar en: <a href="/trial/list?planning=true">Listado de pruebas</a>',
+        },
+      },
+    });
   }
 }
 
@@ -40,27 +49,34 @@ describe('ExecutionHeader', () => {
     statusValue = TrialStatus.IN_PROGRESS,
     canModifyPlanning = false,
     canViewModifications = false,
+    hasUnsavedChanges = false,
+    canSaveChanges = true,
     userRoles = [Role.INTAQALAB_ADMIN],
     environment = { production: false, apiUrl: 'http://localhost:3000/api' },
   }: {
     statusValue?: TrialStatus;
     canModifyPlanning?: boolean;
     canViewModifications?: boolean;
+    hasUnsavedChanges?: boolean;
+    canSaveChanges?: boolean;
     userRoles?: readonly Role[];
     environment?: { production: boolean; apiUrl: string };
   } = {}) => {
     const modifyPlanningSpy = vi.fn();
     const viewModificationsSpy = vi.fn();
+    const toastrInfoSpy = vi.fn();
 
     const view = await render(ExecutionHeader, {
       providers: [
         provideTranslateService({ loader: provideTranslateLoader(HeaderTranslateLoader) }),
         { provide: APP_ENV, useValue: environment },
+        { provide: ToastrService, useValue: { info: toastrInfoSpy } },
       ],
       inputs: {
         executionData: { ...DEFAULT_EXECUTION_DATA, statusValue },
         shotInfo: DEFAULT_SHOT_INFO,
-        hasUnsavedChanges: false,
+        hasUnsavedChanges,
+        canSaveChanges,
         isSaving: false,
         editMode: false,
         canSelectEquipment: true,
@@ -75,7 +91,7 @@ describe('ExecutionHeader', () => {
     });
 
     const loader = TestbedHarnessEnvironment.loader(view.fixture);
-    return { view, loader, modifyPlanningSpy, viewModificationsSpy };
+    return { view, loader, modifyPlanningSpy, viewModificationsSpy, toastrInfoSpy };
   };
 
   it('translates execution status using active language', async () => {
@@ -86,6 +102,12 @@ describe('ExecutionHeader', () => {
     await vi.waitFor(() => {
       expect(screen.getByText('En curso')).toBeInTheDocument();
     });
+  });
+
+  it('disables the global save action when trial capabilities are read-only', async () => {
+    await setup({ hasUnsavedChanges: true, canSaveChanges: false });
+
+    expect(screen.getByRole('button', { name: /save/i })).toBeDisabled();
   });
 
   it('hides modify planning and view modifications actions by default', async () => {
@@ -215,7 +237,7 @@ describe('ExecutionHeader', () => {
     expect(screen.queryByRole('button', { name: 'TRIAL_EXECUTION.ACTION_CANCEL' })).not.toBeInTheDocument();
   });
 
-  it.each([Role.INTAQALAB_ADMIN, Role.INTAQALAB_SHOOTING_LINE_HEAD, Role.INTAQALAB_TRIAL_ENGINEER])(
+  it.each([Role.INTAQALAB_SHOOTING_LINE_HEAD, Role.INTAQALAB_TRIAL_ENGINEER])(
     'shows only cancel for %s on executed trials',
     async (role) => {
       await setup({ statusValue: TrialStatus.EXECUTED, userRoles: [role] });
@@ -239,6 +261,57 @@ describe('ExecutionHeader', () => {
       'TRIAL_EXECUTION.ACTION_CANCEL',
     ]);
     expect(await Promise.all(items.map((item) => item.isDisabled()))).toEqual([false, false]);
+  });
+
+  it.each([
+    { statusValue: TrialStatus.EXECUTED, role: Role.INTAQALAB_ADMIN },
+    { statusValue: TrialStatus.EXECUTED, role: Role.INTAQALAB_PLANNING_ANALYSIS_HEAD },
+    { statusValue: TrialStatus.EXECUTED, role: Role.INTAQALAB_TRIAL_CONSULTANT },
+    { statusValue: TrialStatus.ANALYZING, role: Role.INTAQALAB_ADMIN },
+    { statusValue: TrialStatus.ANALYZING, role: Role.INTAQALAB_PLANNING_ANALYSIS_HEAD },
+    { statusValue: TrialStatus.ANALYZING, role: Role.INTAQALAB_TRIAL_CONSULTANT },
+  ])('shows report generation for $role when status is $statusValue', async ({ statusValue, role }) => {
+    const { loader } = await setup({ statusValue, userRoles: [role] });
+    const menu = await loader.getHarness(MatMenuHarness.with({ triggerText: /TRIAL_EXECUTION\.ACTIONS/i }));
+    await menu.open();
+
+    expect(await menu.getItems({ text: 'TRIAL_EXECUTION.ACTION_GENERATE_REPORT' })).toHaveLength(1);
+  });
+
+  it.each([
+    {
+      statusValue: TrialStatus.EXECUTED,
+      userRoles: [Role.INTAQALAB_ARMAMENT_UNIT_HEAD, Role.INTAQALAB_TRIAL_ENGINEER],
+    },
+    { statusValue: TrialStatus.IN_PROGRESS, userRoles: [Role.INTAQALAB_ADMIN] },
+  ])('hides report generation for unauthorized status or role', async ({ statusValue, userRoles }) => {
+    const { loader } = await setup({ statusValue, userRoles });
+    const menu = await loader.getHarness(MatMenuHarness.with({ triggerText: /TRIAL_EXECUTION\.ACTIONS/i }));
+    await menu.open();
+
+    expect(await menu.getItems({ text: /TRIAL_EXECUTION\.ACTION_GENERATE_REPORT/i })).toHaveLength(0);
+  });
+
+  it('shows localized info toast with trial number and planning link on report action', async () => {
+    const { loader, toastrInfoSpy } = await setup({
+      statusValue: TrialStatus.ANALYZING,
+      userRoles: [Role.INTAQALAB_ADMIN],
+    });
+    await firstValueFrom(TestBed.inject(TranslateService).use('es'));
+    const menu = await loader.getHarness(MatMenuHarness.with({ triggerText: /TRIAL_EXECUTION\.ACTIONS/i }));
+    await menu.open();
+    const [reportItem] = await menu.getItems({ text: /TRIAL_EXECUTION\.ACTION_GENERATE_REPORT|Generar informe/ });
+
+    if (!reportItem) {
+      throw new Error('Generate report menu item was not rendered');
+    }
+    await reportItem.click();
+
+    expect(toastrInfoSpy).toHaveBeenCalledWith(
+      'Se está generando el informe para la prueba 034A/25. Una vez generado se podrá consultar en: <a href="/trial/list?planning=true">Listado de pruebas</a>',
+      undefined,
+      { enableHtml: true },
+    );
   });
 
   it.each([Role.INTAQALAB_ADMIN, Role.INTAQALAB_PLANNING_ANALYSIS_HEAD, Role.INTAQALAB_SHOOTING_LINE_HEAD])(

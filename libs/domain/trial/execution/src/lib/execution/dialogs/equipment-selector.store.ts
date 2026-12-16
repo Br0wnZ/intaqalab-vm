@@ -17,7 +17,7 @@ import type {
   TagRow,
   TagTableState,
 } from '../models';
-import { EquipmentMagnitudeTagEnum, EquipmentTypeEnum } from '../models';
+import { EquipmentMagnitudeTagEnum, EquipmentTypeEnum, isEquipmentTypeEnum } from '../models';
 import {
   collectPlannedMeasureIds,
   resolvePlannedEquipmentTags,
@@ -28,6 +28,7 @@ import {
   resolveVisibleEquipmentTags,
 } from '../utils/equipment-planning.utils';
 import {
+  CHANNEL_OPTIONS,
   INIT_STATE,
   MAX_WEIGHT_BALANCES_PER_SHOT,
   SELECT_ALL_SERIES_VALUE,
@@ -40,6 +41,10 @@ import {
   hydrateFromInitialEquipments,
 } from './equipment-selector-dialog.mapper';
 
+function reservationKey(fieldKey: string, value: string, shotId: string): string {
+  return JSON.stringify([fieldKey, fieldKey === 'canal' ? Number(value) : value, shotId]);
+}
+
 function isNotFoundError(error: unknown): boolean {
   return error instanceof HttpErrorResponse && error.status === 404;
 }
@@ -49,6 +54,7 @@ export interface EquipmentSelectorState {
   selectedTagId: string;
   tagStates: Record<string, TagTableState>;
   initialEquipmentsJson: string;
+  initialRows: ReadonlySet<TagRow>;
   itemsByCategory: Record<string, Array<{ id: string; label: string }>>;
   loadedCategories: Record<string, boolean>;
   itemsLoading: boolean;
@@ -64,6 +70,7 @@ const initialState: EquipmentSelectorState = {
   selectedTagId: '',
   tagStates: {},
   initialEquipmentsJson: '[]',
+  initialRows: new Set<TagRow>(),
   itemsByCategory: {},
   loadedCategories: {},
   itemsLoading: false,
@@ -152,9 +159,39 @@ export const EquipmentSelectorStore = signalStore(
         return JSON.stringify(currentEquipments()) !== store.initialEquipmentsJson();
       });
 
+      const reservations = computed(() => {
+        const owners = new Map<string, TagRow>();
+        let hasConflict = false;
+        const states = store.tagStates();
+        const initialRows = store.initialRows();
+        for (const tag of TAG_CONFIGS) {
+          const fields = tag.fields.filter(
+            (field) =>
+              field.key === 'canal' ||
+              (isEquipmentTypeEnum(field.sourceCategoryId) && field.sourceCategoryId !== EquipmentTypeEnum.MUNITION),
+          );
+          for (const row of states[tag.id]?.rows ?? []) {
+            for (const { key } of fields) {
+              const value = row.fieldValues[key];
+              if (!value) continue;
+              for (const shotId of row.disparos) {
+                const id = reservationKey(key, value, shotId);
+                const owner = owners.get(id);
+                if (owner && owner !== row && (!initialRows.has(owner) || !initialRows.has(row))) {
+                  hasConflict = true;
+                }
+                owners.set(id, row);
+              }
+            }
+          }
+        }
+        return { owners, hasConflict };
+      });
+
       const canSave = computed(
         () =>
           isDirty() &&
+          !reservations().hasConflict &&
           !hasIncompleteEquipmentRows(store.tagStates(), enabledVisibleTags()) &&
           !hasTooManyWeightBalances(store.tagStates(), store.serieDisparoMap()),
       );
@@ -198,6 +235,7 @@ export const EquipmentSelectorStore = signalStore(
         activeSeriesOptions,
         activeTagFields,
         activeTagRows,
+        _reservations: reservations,
         paginatedRows,
         currentEquipments,
         isDirty,
@@ -290,18 +328,24 @@ export const EquipmentSelectorStore = signalStore(
           : { ...row.fieldValues, municion: '' };
       }
 
+      function isReserved(row: TagRow, key: string, value: string, shotId: string): boolean {
+        const owner = store._reservations().owners.get(reservationKey(key, value, shotId));
+        return owner !== undefined && owner !== row;
+      }
+
       function isShotOptionDisabled(rowId: string, shotId: string): boolean {
-        if (store.selectedTagId() !== EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL) return false;
-        const rows = store.activeTagRows();
-        const currentRow = rows.find((row) => row.rowId === rowId);
-        if (!currentRow) return false;
-        return rows.some(
-          (row) =>
-            row.rowId !== rowId &&
-            row.disparos.includes(shotId) &&
-            ['radar_doppler', 'antena'].some(
-              (key) => currentRow.fieldValues[key] && currentRow.fieldValues[key] === row.fieldValues[key],
-            ),
+        const row = store.activeTagRows().find((item) => item.rowId === rowId);
+        if (!row) return false;
+        return Object.entries(row.fieldValues).some(([key, value]) => value && isReserved(row, key, value, shotId));
+      }
+
+      function isFieldOptionDisabled(rowId: string, fieldKey: string, itemId: string): boolean {
+        const row = store.activeTagRows().find((item) => item.rowId === rowId);
+        if (!row || !itemId) return false;
+        if (row.disparos.some((id) => isReserved(row, fieldKey, itemId, id))) return true;
+        if (store.selectedTagId() !== EquipmentMagnitudeTagEnum.PESOS || fieldKey !== 'balanza') return false;
+        return getWeightBalanceAssignmentPairs(row, store.serieDisparoMap()).some(
+          (pair) => !canAssignWeightBalanceToShot(rowId, itemId, pair.seriesId, pair.shotId),
         );
       }
 
@@ -402,7 +446,7 @@ export const EquipmentSelectorStore = signalStore(
 
         setFieldValue(rowId: string, fieldKey: string, value: string): void {
           const tagId = store.selectedTagId();
-          if (!tagId) return;
+          if (!tagId || isFieldOptionDisabled(rowId, fieldKey, value)) return;
           if (tagId === EquipmentMagnitudeTagEnum.PESOS && fieldKey === 'municion' && value) {
             const row = store.activeTagRows().find((item) => item.rowId === rowId);
             const allowedSeries =
@@ -413,17 +457,6 @@ export const EquipmentSelectorStore = signalStore(
               row?.disparos,
             );
             if (!validMunitions.some((option) => option.id === value)) return;
-          }
-          if (tagId === EquipmentMagnitudeTagEnum.PESOS && fieldKey === 'balanza' && value) {
-            const row = store.activeTagRows().find((item) => item.rowId === rowId);
-            if (
-              row &&
-              !getWeightBalanceAssignmentPairs(row, store.serieDisparoMap()).every((pair) =>
-                canAssignWeightBalanceToShot(rowId, value, pair.seriesId, pair.shotId),
-              )
-            ) {
-              return;
-            }
           }
           updateTag(tagId, (s) => ({
             ...s,
@@ -509,27 +542,7 @@ export const EquipmentSelectorStore = signalStore(
           updateTag(tagId, (s) => ({ ...s, pageIndex }));
         },
 
-        isFieldOptionDisabled(rowId: string, fieldKey: string, itemId: string): boolean {
-          const rows = store.activeTagRows();
-          if (store.selectedTagId() === EquipmentMagnitudeTagEnum.VELOCIDAD_INICIAL) {
-            const selectedShots = rows.find((row) => row.rowId === rowId)?.disparos ?? [];
-            return rows.some(
-              (row) =>
-                row.rowId !== rowId &&
-                row.fieldValues[fieldKey] === itemId &&
-                row.disparos.some((shotId) => selectedShots.includes(shotId)),
-            );
-          }
-          if (store.selectedTagId() === EquipmentMagnitudeTagEnum.PESOS && fieldKey === 'balanza') {
-            const row = rows.find((item) => item.rowId === rowId);
-            if (!row || row.fieldValues[fieldKey] === itemId) return false;
-            return getWeightBalanceAssignmentPairs(row, store.serieDisparoMap()).some(
-              (pair) => !canAssignWeightBalanceToShot(rowId, itemId, pair.seriesId, pair.shotId),
-            );
-          }
-          return false;
-        },
-
+        isFieldOptionDisabled,
         isShotOptionDisabled,
 
         getItemsByCategory(
@@ -539,10 +552,11 @@ export const EquipmentSelectorStore = signalStore(
           assignedItemId?: string,
         ): Array<{ id: string; label: string }> {
           if (!categoryId) return [];
+          if (categoryId === 'canal') return CHANNEL_OPTIONS;
           if (categoryId === EquipmentTypeEnum.MUNITION) {
             if (store.selectedTagId() !== EquipmentMagnitudeTagEnum.PESOS) return [];
             const selectedSeries =
-              series?.length > 0 ? series : store.activeSeriesOptions().map((option) => option.value);
+              series && series.length > 0 ? series : store.activeSeriesOptions().map((option) => option.value);
             const options = selectPlannedMunitionDenominations(
               store.plannedMunitionConfigs(),
               selectedSeries,
@@ -634,6 +648,7 @@ export const EquipmentSelectorStore = signalStore(
 
         patchState(store, {
           tagStates: initialStates,
+          initialRows: new Set(Object.values(initialStates).flatMap((state) => state.rows)),
           selectedTagId,
           initialEquipmentsJson: JSON.stringify(dialogStatesToApiFormat(initialStates)),
         });

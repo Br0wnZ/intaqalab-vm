@@ -1,7 +1,7 @@
 ---
 name: widget-service-integration
-version: 1.5.2
-last-updated: 2026-12-03
+version: 1.5.7
+last-updated: 2026-12-15
 description: Integrates INTAQALAB execution widgets with APIs and stores, including series and shot selectors and load/save flows.
 argument-hint: "Número de widget y nombre (ej: '20 — Munition Introduction'). Opcionalmente, ruta del JSON de Swagger."
 tools: [read, edit, search, execute, todo, agent]
@@ -20,6 +20,7 @@ Referencia de producción: **Widget 20 — `MunitionIntroduction`**.
 > - **Descomposición de Servicios (ADR-025):** `ExecutionService` está `@deprecated` (fachada temporal con 0 consumidores en producción). **PROHIBIDO** inyectarlo o añadirle métodos. Todo acceso a datos de disparo pertenece a servicios dedicados en `libs/domain/trial/execution/src/lib/data-access/execution/shot/` (`ShotVelocitiesService`, `ShotMunitionService`, etc.), exportados en `data-access/index.ts`.
 > - **URLs y Await Puros:** Construir URLs con `executionTrialUrl` (`data-access/execution/shared/execution-endpoints.ts`) y fetch imperativo con `awaitResourceValue` (`data-access/execution/shared/resource-await.ts`).
 > - **PROHIBIDO EL USO DE `any` y `!`:** Todo debe estar tipado estrictamente con enums (`DistanceUnitEnum`, `TimeUnitEnum`). Prohibido `as any` o non-null assertions (`!`).
+> - **Ciclo de vida:** Antes de decidir comportamiento por estado, consultar [ADR-032](../../../docs/adrs/032-trial-execution-lifecycle.md). Separar `TrialStatus`, estado runtime `/execution/state` y progreso por disparo; no inferir permisos desde etiquetas.
 
 ---
 
@@ -43,6 +44,15 @@ Referencia de producción: **Widget 20 — `MunitionIntroduction`**.
 
 ---
 
+## 🕒 Date-Time Wire Contract (Frontend ↔ Backend)
+
+- Date-time fields sent in API mutations MUST use UTC ISO-8601 `YYYY-MM-DDTHH:mm:ssZ`, without milliseconds.
+- `datetime-local` inputs hold local wall time, not UTC. Use `step="1"` to preserve seconds, convert local values with `new Date(value).toISOString().replace(/\.\d{3}Z$/, 'Z')` at the mapper boundary, and hydrate inputs by converting the API instant to local date/time fields.
+- Never send raw `datetime-local` values, truncate seconds before a PUT, or append `Z` without converting the timezone. Keep date-only fields date-only.
+- Apply same contract to regular and bulk mutations. For Munition Introduction, reuse `toDateTimeLocalInput()` and `toUtcIsoDateTime()` from `munition-introduction.mapper.ts` for Pesos and Acondicionamiento tabs and `MassiveConfigDialog`.
+
+---
+
 ## 📋 Checklist de Implementación Progresiva
 
 Sigue cada paso consultando su guía de referencia correspondiente:
@@ -54,9 +64,11 @@ Sigue cada paso consultando su guía de referencia correspondiente:
 - [ ] **Paso 4 — Feature Store NgRx**: Define estados en `execution-state.models.ts` y crea `features/with-<widget>.ts` (usando `withProps()` / `withLinkedState()` cuando proceda). Guía: [references/02-feature-store.md](references/02-feature-store.md).
 - [ ] **Paso 5 — Mapper bidireccional**: Crea `<widget>.mapper.ts` resolviendo IDs Calibry (número ↔ string UI). Guía: [references/03-bidirectional-mapper.md](references/03-bidirectional-mapper.md).
 - [ ] **Paso 6 — Widget Padre**: Extiende `BaseFormWidgetComponent`, usa `TranslatePipe` (nunca `TranslateModule` ni `ChangeDetectionStrategy.OnPush`), inyecta el servicio de dominio específico (`Shot<Resource>Service`), implementa `saveForm()`, selection guard y dirty tracking compuesto. Si necesita refresco por `GET /state.updatedAt`, observa `store.executionState()` en effect, omite primera emisión, protege respuesta por trial/selección y fusiona solo campos remotos autorizados; no resetees formulario completo en refrescos parciales. Guía: [references/04-parent-widget-and-tabs.md](references/04-parent-widget-and-tabs.md).
+- **Permisos por estado (obligatorio):** Usa `resolveTrialExecutionCapabilities` como política global y `injectShotFormLock` para restricciones del disparo. `executionCapabilities().isReadOnly` bloquea todos los controles de edición, handlers mutadores y guardado, independientemente de serie/disparo seleccionado; prevalece sobre locks de disparo/históricos. No dupliques allow-lists globales en widgets. Ver matriz canónica en [ADR-032](../../../docs/adrs/032-trial-execution-lifecycle.md).
+- **Widget W3 — consulta y acciones:** Permite selector de serie/disparo para consulta en `IN_PROGRESS`, `PLANNED`, `EXECUTED`, `CLOSED` y `UNDER_REVIEW`. El botón de confirmar selección solo se habilita en `IN_PROGRESS` y `PLANNED`. Disparar requiere `canFireShot`, runtime activo y readiness completo; en cualquier otro estado queda deshabilitado.
 - [ ] **Paso 7 — Tabs Hijas**: Implementa contrato `{ isDirty, isValid, getFormUpdates(), applyData(), save(), reset() }` con `createDirtyTracker`; añade `createDirtyFlag()` solo para intención explícita de persistencia que no puede inferirse comparando valores. Limpia bandera solo tras guardar correctamente o reset explícito. Guía: [references/04-parent-widget-and-tabs.md](references/04-parent-widget-and-tabs.md).
 - [ ] **Paso 8 — Mocks Express Coherentes**: Actualiza fixtures JSON y rutas en mock server aceptando estados `['PENDING', 'ACTIVE', 'FIRED']`. Guía: [references/05-mock-server-fixtures.md](references/05-mock-server-fixtures.md).
-- [ ] **Paso 9 — Tests Vitest + ATL**: Verifica el widget padre con testing harness usando `provideTranslateService()`, cero `NoopAnimationsModule`/`provideNoopAnimations()`, y mockeando `Shot<Resource>Service` (NUNCA `ExecutionService`). Guía: [references/06-vitest-testing.md](references/06-vitest-testing.md).
+- [ ] **Paso 9 — Tests Vitest + ATL**: Verifica el widget padre con testing harness usando `provideTranslateService()`, cero `NoopAnimationsModule`/`provideNoopAnimations()`, y mockeando `Shot<Resource>Service` (NUNCA `ExecutionService`). Prueba estados globales read-only con y sin disparo seleccionado, además de los locks de disparo/histórico. En W3, prueba selectors browse-only para los estados documentados, botones de selección/fuego y `canRegisterNewShots`. Guía: [references/06-vitest-testing.md](references/06-vitest-testing.md).
 
 ---
 

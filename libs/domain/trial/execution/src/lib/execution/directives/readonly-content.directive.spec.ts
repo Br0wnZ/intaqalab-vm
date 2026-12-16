@@ -62,4 +62,17 @@ describe('ReadonlyContentDirective', () => {
     expect(target).not.toHaveAttribute('inert');
     expect(target).not.toHaveClass('inta-readonly-content');
   });
+
+  it('does not allow explicit false to override the global trial read-only policy', async () => {
+    const mockStore = {
+      isTrialReadOnly: signal(true),
+    };
+
+    await render(BindingHostComponent, {
+      providers: [{ provide: ExecutionStore, useValue: mockStore }],
+    });
+
+    expect(screen.getByTestId('target')).toHaveAttribute('inert');
+    expect(screen.getByTestId('target')).toHaveClass('inta-readonly-content');
+  });
 });

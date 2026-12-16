@@ -1,13 +1,5 @@
 import type { Signal } from '@angular/core';
-import {
-  Component,
-  ViewEncapsulation,
-  computed,
-  effect,
-  inject,
-  input,
-  signal,
-} from '@angular/core';
+import { Component, ViewEncapsulation, computed, effect, inject, input, signal } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -122,7 +114,14 @@ interface TaradoVelocidadForm {
           </mat-select>
         </mat-form-field>
 
-        <button mat-flat-button type="button" color="primary" class="grow basis-[10rem] max-w-lg" (click)="saveForm()">
+        <button
+          mat-flat-button
+          type="button"
+          color="primary"
+          class="grow basis-[10rem] max-w-lg"
+          [disabled]="isTrialReadOnly()"
+          (click)="saveForm()"
+        >
           <ui-inta-icon name="save" class="mr-2" />
           {{ 'TRIAL_EXECUTION.WIDGETS.TARADO_VELOCIDAD.CONFIG_BTN' | translate }}
         </button>
@@ -236,6 +235,7 @@ export class TaradoVelocidadChartWidget extends BaseFormWidgetComponent {
   override readonly widgetStateService = inject(WidgetStateService);
   readonly #store = inject(ExecutionStore);
   readonly #trialShots = injectTrialShots();
+  readonly isTrialReadOnly = computed(() => this.#store.isTrialReadOnly());
   readonly #loadedFireTrialId = signal<string | null>(null);
   readonly #lastCalculationKey = signal<string | null>(null);
 
@@ -434,6 +434,8 @@ export class TaradoVelocidadChartWidget extends BaseFormWidgetComponent {
   }
 
   async saveForm(): Promise<void> {
+    if (this.isTrialReadOnly()) return;
+
     const { selectedSerie, selectedDisparo, selectedVelocidadNominal, selectedConfiguracion } = this.formModel();
     this.#store.updateTaradoVelocidadChart({
       selectedSerie,

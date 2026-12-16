@@ -495,6 +495,8 @@ describe('ArmamentIntroductionComponent', () => {
         },
       ],
     });
+    patchState(unprotected(store), { fireTrial: inProgressTrialForm });
+    fixture.detectChanges();
     fixture.componentInstance['formModel'].update((model) => ({ ...model, disparo: 'shot-fired' }));
     store.updateArmamentIntroduction({ serie: 'series-1', disparo: 'shot-fired' });
     const dialog = TestBed.inject(MatDialog);

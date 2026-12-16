@@ -1,7 +1,9 @@
 /* eslint-disable testing-library/no-node-access */
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { provideTranslateService } from '@ngx-translate/core';
 import { render, screen } from '@testing-library/angular';
@@ -104,6 +106,80 @@ describe('MassiveMunitionsConfigurationDialog', () => {
     expect(
       screen.getByText('TRIAL_PLANNING.MUNITIONS.MASSIVE_CONFIG_DIALOG.COMPONENT_SELECTOR_LABEL'),
     ).toBeInTheDocument();
+  });
+
+  it('should show and clear required munition type validation', async () => {
+    const user = userEvent.setup();
+    const view = await renderDialog();
+    const loader = TestbedHarnessEnvironment.loader(view.fixture);
+    const [munitionType] = await loader.getAllHarnesses(MatSelectHarness);
+    if (!munitionType) throw new Error('Munition type select not found');
+    const errorKey = 'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.VALIDATION.MUNITION_TYPE_REQUIRED';
+
+    expect(screen.queryByText(errorKey)).not.toBeInTheDocument();
+    await munitionType.focus();
+    await munitionType.blur();
+
+    expect(await screen.findByText(errorKey)).toBeVisible();
+    expect(screen.getByTestId('munition-type-select')).toHaveAttribute('aria-invalid', 'true');
+
+    await munitionType.open();
+    await user.click(screen.getByRole('option', { name: 'Tipo 1' }));
+
+    expect(screen.queryByText(errorKey)).not.toBeInTheDocument();
+  });
+
+  it('should show and clear required denomination validation', async () => {
+    const user = userEvent.setup();
+    const view = await renderDialog();
+    view.fixture.componentInstance.selectedMunitionTypeId.set('type-1');
+    view.fixture.detectChanges();
+
+    const loader = TestbedHarnessEnvironment.loader(view.fixture);
+    const [, denomination] = await loader.getAllHarnesses(MatSelectHarness);
+    if (!denomination) throw new Error('Denomination select not found');
+    const errorKey = 'TRIAL_PLANNING.MUNITIONS.VALIDATION.DENOMINATION_REQUIRED';
+
+    await denomination.focus();
+    await denomination.blur();
+
+    expect(await screen.findByText(errorKey)).toBeVisible();
+    expect(screen.getByTestId('denomination-select')).toHaveAttribute('aria-invalid', 'true');
+
+    await denomination.open();
+    await user.click(screen.getByRole('option', { name: 'Opción 1' }));
+
+    expect(screen.queryByText(errorKey)).not.toBeInTheDocument();
+  });
+
+  it('should show required associated shots validation after clearing selection', async () => {
+    const user = userEvent.setup();
+    const view = await renderDialog();
+    view.fixture.componentInstance.formData.assignedShotIds = ['shot-1', 'shot-2'];
+    view.fixture.detectChanges();
+
+    const loader = TestbedHarnessEnvironment.loader(view.fixture);
+    const [, , assignedShots] = await loader.getAllHarnesses(MatSelectHarness);
+    if (!assignedShots) throw new Error('Associated shots select not found');
+    const errorKey = 'TRIAL_PLANNING.MUNITIONS.VALIDATION.ASSIGNED_SHOTS_REQUIRED';
+
+    await assignedShots.open();
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.SELECT_ALL_SHOTS',
+      }),
+    );
+    await assignedShots.close();
+    await assignedShots.blur();
+
+    expect(await screen.findByText(errorKey)).toBeVisible();
+    expect(screen.getByTestId('assigned-shots-select')).toHaveAttribute('aria-invalid', 'true');
+
+    await assignedShots.open();
+    await user.click(screen.getByRole('option', { name: /shot 1/i }));
+    await assignedShots.close();
+
+    expect(screen.queryByText(errorKey)).not.toBeInTheDocument();
   });
 
   it('should apply the shared conditioning maximum to general and component fields', async () => {
@@ -447,27 +523,28 @@ describe('MassiveMunitionsConfigurationDialog', () => {
     expect(maxFailuresInput.value).toBe('10');
   });
 
-  it('should validate required fields when clicking Aplicar', async () => {
-    const user = userEvent.setup();
+  it('should disable Apply and reject when required fields are missing', async () => {
     const dialogRefMock = createFullMockDialogRef();
     // eslint-disable-next-line @typescript-eslint/no-empty-function
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
 
-    await renderDialog(dialogRefMock);
+    const { fixture } = await renderDialog(dialogRefMock);
 
     const applyButton = screen.getByRole('button', {
       name: /TRIAL_PLANNING.MUNITIONS.MASSIVE_CONFIG_DIALOG.APPLY_BUTTON/i,
     });
-    await user.click(applyButton);
+    expect(applyButton).toBeDisabled();
 
-    expect(alertSpy).toHaveBeenCalled();
+    fixture.componentInstance.onApply();
+
+    expect(alertSpy).not.toHaveBeenCalled();
     expect(dialogRefMock.close).not.toHaveBeenCalled();
+    expect(mockMunitionsStore.updateMunitions).not.toHaveBeenCalled();
 
     alertSpy.mockRestore();
   });
 
   it('should disable apply and reject general conditioning values above the maximum', async () => {
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
     mockMunitionsStore.updateMunitions.mockClear();
     const { fixture } = await renderDialog();
     const dialog = fixture.componentInstance;
@@ -488,11 +565,9 @@ describe('MassiveMunitionsConfigurationDialog', () => {
     dialog.onApply();
 
     expect(mockMunitionsStore.updateMunitions).not.toHaveBeenCalled();
-    alertSpy.mockRestore();
   });
 
   it('should disable apply and reject selected component conditioning above the maximum', async () => {
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
     mockMunitionsStore.updateMunitions.mockClear();
     const { fixture } = await renderDialog();
     const dialog = fixture.componentInstance;
@@ -516,21 +591,27 @@ describe('MassiveMunitionsConfigurationDialog', () => {
     dialog.onApply();
 
     expect(mockMunitionsStore.updateMunitions).not.toHaveBeenCalled();
-    alertSpy.mockRestore();
   });
 
   it('should not apply when maxAllowedErrors exceeds 99', async () => {
-    const user = userEvent.setup();
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
     mockMunitionsStore.updateMunitions.mockClear();
     const { fixture } = await renderDialog();
-    fixture.componentInstance.formData.maxAllowedErrors = 100;
+    const dialog = fixture.componentInstance;
+    dialog.selectedMunitionTypeId.set('type-1');
+    dialog.formData.denomination = 'option1';
+    dialog.formData.assignedShotIds = ['shot-1'];
+    dialog.formData.maxAllowedErrors = 100;
+    fixture.detectChanges();
 
-    await user.click(
-      screen.getByRole('button', { name: /TRIAL_PLANNING.MUNITIONS.MASSIVE_CONFIG_DIALOG.APPLY_BUTTON/i }),
-    );
+    const applyButton = screen.getByRole('button', {
+      name: /TRIAL_PLANNING.MUNITIONS.MASSIVE_CONFIG_DIALOG.APPLY_BUTTON/i,
+    });
+    expect(applyButton).toBeDisabled();
 
-    expect(alertSpy).toHaveBeenCalled();
+    dialog.onApply();
+
+    expect(alertSpy).not.toHaveBeenCalled();
     expect(mockMunitionsStore.updateMunitions).not.toHaveBeenCalled();
     alertSpy.mockRestore();
   });
@@ -538,9 +619,6 @@ describe('MassiveMunitionsConfigurationDialog', () => {
   it('should allow applying when components have denomination without requiring top-level denomination or component lot', async () => {
     const user = userEvent.setup();
     const dialogRefMock = createFullMockDialogRef();
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {
-      /* empty */
-    });
 
     const { fixture } = await renderDialog(dialogRefMock);
 
@@ -561,7 +639,6 @@ describe('MassiveMunitionsConfigurationDialog', () => {
     });
     await user.click(applyButton);
 
-    expect(alertSpy).not.toHaveBeenCalled();
     expect(mockMunitionsStore.updateMunitions).toHaveBeenCalledWith(
       expect.objectContaining({
         configurations: expect.arrayContaining([
@@ -576,7 +653,5 @@ describe('MassiveMunitionsConfigurationDialog', () => {
         ]),
       }),
     );
-
-    alertSpy.mockRestore();
   });
 });

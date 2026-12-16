@@ -1,7 +1,7 @@
 ---
 name: execution-domain-expert
-version: 1.5.1
-last-updated: 2026-12-03
+version: 1.5.7
+last-updated: 2026-12-15
 description: Expert in the INTAQALAB execution domain, widgets, shot selectors, stores, API integration, and lifecycle.
 ---
 
@@ -97,17 +97,20 @@ Profiles enum: `VELOCITIES`, `PRESSURES`, `VIDEO`, `TRAJECTOGRAPHY`, `MUNITIONS`
 
 ---
 
-## 🔄 Trial State Machine
+## 🔄 Trial Lifecycle Phases & Statuses
 
 ```
-PLANNED ──startExecution──► IN_PROGRESS ──pauseExecution──► PAUSED
-                                │                                │
-                                ├──interruptExecution──► INTERRUPTED ──resumeExecution──► IN_PROGRESS
-                                │
-                                ├──cancelExecution──► CANCELED
-                                │
-                                └──finishExecution──► FINISHED
+Planificación: PLANNED
+En curso:      STARTED | IN_PROGRESS | INTERRUPTED
+Ejecutada:     EXECUTED
+Analizando:    ANALYZING
+Informe:       FINALIZING
+Finalizada:    CLOSED
 ```
+
+See [ADR-032](../../../docs/adrs/032-trial-execution-lifecycle.md) for canonical meanings, enum-scope distinctions, and current capability matrix. «En curso» is a functional phase grouping, not a stored composite status. Runtime `PAUSED` belongs to `ExecutionStatus`, not global `TrialStatus`. `EXECUTED` means every shot has fired; `ANALYZING` is unit-head authorization; `FINALIZING` is report generation; `CLOSED` means report generated and trial finalized. Never use `FINISHED` as canonical trial status.
+
+Do not conflate global `TrialStatus`, runtime `ExecutionStatus` from `/execution/state`, and per-shot `PENDING` / `ACTIVE` / `FIRED` progress. Do not infer editing permissions from phase labels; `resolveTrialExecutionCapabilities` is authoritative.
 
 **KEY RULE:** Transition endpoints return 204 without body (except `finishExecution` which returns `ExecutionFinishResponse`). Following any transition, the store MUST reload `getExecutionState` and `getExecutionProgress`.
 
@@ -123,6 +126,7 @@ All Execution Grid widgets extend `BaseFormWidgetComponent`:
 - **Form Touch Directive (`FormTouchDirective`):** Use `intaFormTouch` on host containers to capture real user `focusout` events rather than programmatic patches.
 - **Selection Race Condition Guard (`createSelectionGuard`):** Discard stale responses when rapidly switching series/shots during in-flight GET requests.
 - **Save Execution (`saveForm`):** Parent header triggers `WidgetStateService.saveAllDirtyForms()`, running `saveForm()` across all dirty widgets concurrently (`Promise.all`). Each widget awaits the HTTP mutation, syncs its baseline snapshot on success, and rethrows on error.
+- **Trial and shot editability:** Derive global capabilities from `resolveTrialExecutionCapabilities`; apply `executionCapabilities().isReadOnly` as an unconditional lock for every widget, even when no shot is selected. Combine it with `injectShotFormLock` for selected-shot/historical rules. Do not duplicate global status allow-lists in widgets; keep controls, mutation handlers, and save guards aligned with the capability policy. Keep `canFireShot` separate from `canRegisterNewShots`; W3 firing requires `canFireShot` plus runtime/readiness guards. Full mapping: [ADR-032](../../../docs/adrs/032-trial-execution-lifecycle.md).
 - **Autonomous Widgets (`autonomousWidgets` / `updatedAt` Opt-Out):**
   - `withGeneralData` in `ExecutionStore` tracks a `Set<WidgetId>` (`autonomousWidgets`, initialized with `DEFAULT_AUTONOMOUS_WIDGETS = [WidgetId.SEGUIMIENTO]`) and exposes `registerAutonomousWidget(widgetId)`, `unregisterAutonomousWidget(widgetId)`, and `isWidgetAutonomous(widgetId)`.
   - Widgets that must NOT auto-refresh or reset their local state when `GET /execution/state` returns a new `updatedAt` declare `protected override readonly autonomousWidgetType = WidgetId.<ID>;` in their `BaseFormWidgetComponent` subclass (e.g., `SeguimientoWidget` with `WidgetId.SEGUIMIENTO`).

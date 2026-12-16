@@ -1,18 +1,22 @@
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import type { PlanningSeriesItem, TrialMeasuresResponse } from '@intaqalab/data-access-planning';
-import { QualificationTypeEnum } from '@intaqalab/models';
+import { QualificationTypeEnum, TrialStatus } from '@intaqalab/models';
 import { provideTranslateService } from '@ngx-translate/core';
 import { render, screen } from '@testing-library/angular';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { JltStatus, TechUnitStatus } from '../../../+state/execution.store';
 import { ExecutionStore } from '../../../+state/execution.store';
+import { resolveTrialExecutionCapabilities } from '../../../+state/policies/trial-execution-policy';
 import { EquipmentPlanningService } from '../../../services/equipment-planning.service';
 import type { PlanningMagnitudeSelection } from '../../models';
 import { EquipmentMagnitudeTagEnum as MeasurementTag } from '../../models';
+import type { ExecutionProgressResponse } from '../../models/execution-runtime.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { ExecutionPrepJltWidgetComponent } from './execution-prep-jlt-widget';
 
@@ -91,7 +95,7 @@ function createMockStore(overrides?: {
     activeSerieId: signal<string | null>(overrides?.activeSerieId ?? 'serie-1'),
     activeShotId: signal<string | null>(overrides?.activeShotId ?? 'shot-1-1'),
     planningSeries: signal(overrides?.planningSeries ?? mockSeries),
-    executionProgress: signal(null),
+    executionProgress: signal<ExecutionProgressResponse | null>(null),
     executionState: signal<{
       status: string;
       activeSeriesId: string | null;
@@ -109,15 +113,12 @@ function createMockStore(overrides?: {
     isReadyForExecution: signal(true),
     fireTrialId: signal('trial-123'),
     isExecutionStarted: signal(false),
+    fireTrial: signal<{ status: TrialStatus } | null>({ status: TrialStatus.IN_PROGRESS }),
     isLoadingJltPreparation: signal(false),
     isTrialReadOnly: vi.fn().mockReturnValue(false),
-    executionCapabilities: vi.fn().mockReturnValue({
-      canEditSetup: true,
-      canUpdateParticipatingEquipment: true,
-      canRegisterNewShots: true,
-      canEditExecutedShots: true,
-      isReadOnly: false,
-    }),
+    executionCapabilities: vi.fn(() =>
+      resolveTrialExecutionCapabilities(TrialStatus.IN_PROGRESS, { executionActive: true }),
+    ),
     setOptimisticActiveShot: vi.fn(),
     selectJltShot: vi.fn(),
     fireJltShot: vi.fn(),
@@ -177,6 +178,13 @@ describe('ExecutionPrepJltWidgetComponent', () => {
       ],
     });
 
+  const setTrialStatus = (status: TrialStatus): void => {
+    mockStore.fireTrial.set({ status });
+    mockStore.executionCapabilities.mockReturnValue(
+      resolveTrialExecutionCapabilities(status, { executionActive: true }),
+    );
+  };
+
   it('renders without errors', async () => {
     await renderWidget();
     expect(
@@ -187,13 +195,7 @@ describe('ExecutionPrepJltWidgetComponent', () => {
   it('saves JLT preparation before execution starts without registering a shot', async () => {
     mockStore.activeSerieId.set(null);
     mockStore.activeShotId.set(null);
-    mockStore.executionCapabilities.mockReturnValue({
-      canEditSetup: true,
-      canUpdateParticipatingEquipment: false,
-      canRegisterNewShots: false,
-      canEditExecutedShots: false,
-      isReadOnly: false,
-    });
+    setTrialStatus(TrialStatus.PLANNED);
     const { fixture } = await renderWidget();
     fixture.componentInstance.updateJlt('sanitary', false);
     await fixture.componentInstance.saveForm();
@@ -294,6 +296,137 @@ describe('ExecutionPrepJltWidgetComponent', () => {
 
     fixture.componentInstance.fireSelectedShot();
     expect(mockStore.fireJltShot).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      status: TrialStatus.IN_PROGRESS,
+      canBrowse: true,
+      canConfirm: true,
+      canFire: true,
+      hasFiredShots: false,
+      allOptionsEnabled: true,
+    },
+    {
+      status: TrialStatus.PLANNED,
+      canBrowse: true,
+      canConfirm: true,
+      canFire: false,
+      hasFiredShots: false,
+      allOptionsEnabled: true,
+    },
+    {
+      status: TrialStatus.EXECUTED,
+      canBrowse: true,
+      canConfirm: false,
+      canFire: false,
+      hasFiredShots: true,
+      allOptionsEnabled: true,
+    },
+    {
+      status: TrialStatus.CLOSED,
+      canBrowse: true,
+      canConfirm: false,
+      canFire: false,
+      hasFiredShots: true,
+      allOptionsEnabled: true,
+    },
+    {
+      status: TrialStatus.UNDER_REVIEW,
+      canBrowse: true,
+      canConfirm: false,
+      canFire: false,
+      hasFiredShots: true,
+      allOptionsEnabled: true,
+    },
+    {
+      status: TrialStatus.STARTED,
+      canBrowse: false,
+      canConfirm: false,
+      canFire: false,
+      hasFiredShots: false,
+      allOptionsEnabled: true,
+    },
+    {
+      status: TrialStatus.ANALYZING,
+      canBrowse: false,
+      canConfirm: false,
+      canFire: false,
+      hasFiredShots: true,
+      allOptionsEnabled: false,
+    },
+  ])(
+    'applies shot browsing and action permissions for $status',
+    async ({ status, canBrowse, canConfirm, canFire, hasFiredShots, allOptionsEnabled }) => {
+      setTrialStatus(status);
+      mockStore.executionProgress.set({
+        series: [
+          {
+            seriesId: 'serie-1',
+            shots: [
+              {
+                shotId: 'shot-1-1',
+                status: hasFiredShots ? 'FIRED' : 'PENDING',
+                updatedAt: '2026-01-01T00:00:00Z',
+              },
+              {
+                shotId: 'shot-1-2',
+                status: hasFiredShots ? 'FIRED' : 'PENDING',
+                updatedAt: '2026-01-01T00:00:00Z',
+              },
+            ],
+          },
+        ],
+      });
+
+      const { fixture } = await renderWidget();
+      fixture.detectChanges();
+      const loader = TestbedHarnessEnvironment.loader(fixture);
+      const selectors = await loader.getAllHarnesses(MatSelectHarness);
+      const shotSelector = selectors[2];
+      if (!shotSelector) throw new Error('Expected the shot selector to render');
+
+      expect(await shotSelector.isDisabled()).toBe(!canBrowse);
+      expect(fixture.componentInstance.canBrowseShots()).toBe(canBrowse);
+      expect(fixture.componentInstance.shotOptions().every((shot) => !shot.disabled)).toBe(allOptionsEnabled);
+      expect(fixture.componentInstance.canSelectShot()).toBe(canConfirm);
+      expect(fixture.componentInstance.canFireShot()).toBe(canFire);
+    },
+  );
+
+  it('allows confirming shot selection in PLANNED but keeps firing disabled', async () => {
+    setTrialStatus(TrialStatus.PLANNED);
+    const { fixture } = await renderWidget();
+    fixture.detectChanges();
+
+    expect(screen.getByRole('button', { name: 'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_JLT.SELECT_SHOT' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_JLT.FIRE' })).toBeDisabled();
+  });
+
+  it.each([TrialStatus.EXECUTED, TrialStatus.CLOSED, TrialStatus.UNDER_REVIEW])(
+    'allows shot browsing but disables action buttons in %s',
+    async (status) => {
+      setTrialStatus(status);
+      const { fixture } = await renderWidget();
+      fixture.detectChanges();
+
+      expect(screen.getByRole('button', { name: 'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_JLT.SELECT_SHOT' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_JLT.FIRE' })).toBeDisabled();
+      expect(fixture.componentInstance.canBrowseShots()).toBe(true);
+    },
+  );
+
+  it('blocks JLT edits and save in globally read-only trial states', async () => {
+    setTrialStatus(TrialStatus.EXECUTED);
+    const { fixture } = await renderWidget();
+    const originalDraft = fixture.componentInstance.jltDraft();
+
+    fixture.componentInstance.updateJlt('sanitary', !originalDraft.sanitary);
+    await fixture.componentInstance.saveForm();
+
+    expect(fixture.componentInstance.jltDraft()).toEqual(originalDraft);
+    expect(mockStore.updateJltStatus).not.toHaveBeenCalled();
+    expect(mockStore.saveJltReadiness).not.toHaveBeenCalled();
   });
 
   it('allows firing when execution is active and readiness checks pass', async () => {

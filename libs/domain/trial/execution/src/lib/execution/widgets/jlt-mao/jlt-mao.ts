@@ -187,7 +187,7 @@ interface JltMaoSelectForm {
             mat-flat-button
             color="primary"
             type="button"
-            [disabled]="isOpeningMassConfig()"
+            [disabled]="isOpeningMassConfig() || isTrialReadOnly()"
             (click)="openMassConfig()"
           >
             {{ 'TRIAL_EXECUTION.WIDGETS.JLT_MAO.MASS_CONFIG_BTN' | translate }}
@@ -386,6 +386,7 @@ export class JltMao extends BaseFormWidgetComponent {
   override readonly widgetStateService = inject(WidgetStateService);
   readonly #store = inject(ExecutionStore, { skipSelf: true });
   readonly #canEditSetup = computed(() => this.#store.executionCapabilities().canEditSetup);
+  protected readonly isTrialReadOnly = computed(() => this.#store.isTrialReadOnly());
   readonly #shotJltMaoService = inject(ShotJltMaoService);
   // PlanningFuseService is no longer queried: W15 GET supplies fuseGraduation and its read-only flag.
   readonly #dialog = inject(MatDialog);
@@ -1228,7 +1229,7 @@ export class JltMao extends BaseFormWidgetComponent {
   }
 
   async openMassConfig(): Promise<void> {
-    if (this.isOpeningMassConfig()) return;
+    if (this.isTrialReadOnly() || this.isOpeningMassConfig()) return;
     this.isOpeningMassConfig.set(true);
     try {
       await this.#configureMassShots();

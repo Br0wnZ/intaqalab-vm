@@ -47,18 +47,18 @@ export function resolveBalanceKey(balanceId: number | string | null | undefined)
   return str;
 }
 
-export function toDateTimeLocalInput(value: string | null | undefined): string | null {
+export function toDateTimeLocalInput(value: string | Date | null | undefined): string | null {
   if (!value) return null;
-  const date = new Date(value);
+  const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return null;
 
   const pad = (part: number): string => String(part).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-export function toUtcIsoDateTime(value: string | null | undefined): string | null {
+export function toUtcIsoDateTime(value: string | Date | null | undefined): string | null {
   if (!value) return null;
-  const date = new Date(value);
+  const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
@@ -197,8 +197,8 @@ export function mapRemoteToMunitionState(
     acondicionamiento: {
       camara: resolveCamaraValue(cond?.climaticChamberId),
       componente: targetComponent.componentId,
-      fechaHoraEntrada: cond?.chamberEntryDateTime ? cond.chamberEntryDateTime.substring(0, 16) : null,
-      fechaHoraSalida: cond?.chamberExitDateTime ? cond.chamberExitDateTime.substring(0, 16) : null,
+      fechaHoraEntrada: toDateTimeLocalInput(cond?.chamberEntryDateTime),
+      fechaHoraSalida: toDateTimeLocalInput(cond?.chamberExitDateTime),
       temperatura: cond?.temperature ?? null,
       temperaturaCorregida: cond?.programmedTemperature ?? null,
       observaciones: cond?.observations ?? null,
@@ -260,8 +260,8 @@ export function mapMunitionStateToRequest(params: {
     weightData: weightData.length > 0 ? weightData : null,
     conditioningData: {
       climaticChamberId: resolveCamaraId(acondicionamiento.camara),
-      chamberEntryDateTime: acondicionamiento.fechaHoraEntrada ?? null,
-      chamberExitDateTime: acondicionamiento.fechaHoraSalida ?? null,
+      chamberEntryDateTime: toUtcIsoDateTime(acondicionamiento.fechaHoraEntrada),
+      chamberExitDateTime: toUtcIsoDateTime(acondicionamiento.fechaHoraSalida),
       observations: acondicionamiento.observaciones ?? null,
     },
   };
@@ -289,8 +289,8 @@ export function mapMunitionStateToRequest(params: {
     conditioningData: c.conditioningData
       ? {
           climaticChamberId: c.conditioningData.climaticChamberId,
-          chamberEntryDateTime: c.conditioningData.chamberEntryDateTime,
-          chamberExitDateTime: c.conditioningData.chamberExitDateTime,
+          chamberEntryDateTime: toUtcIsoDateTime(c.conditioningData.chamberEntryDateTime),
+          chamberExitDateTime: toUtcIsoDateTime(c.conditioningData.chamberExitDateTime),
           observations: c.conditioningData.observations,
         }
       : null,

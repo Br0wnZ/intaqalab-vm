@@ -1,4 +1,4 @@
-import { inject, signal, Service } from '@angular/core';
+import { Service, inject, signal } from '@angular/core';
 
 import { APP_ENV } from './environment.token';
 import type { AppFeatures } from './environment.types';
@@ -9,6 +9,7 @@ export class FeatureFlagService {
 
   readonly tabsNavigation = signal<boolean>(this.#getInitialTabsNavigationValue());
   readonly executionEnabled = signal<boolean>(this.#env.features.enableExecution);
+  readonly eventLogEnabled = signal<boolean>(this.#env.features.enableEventLog);
 
   isEnabled(feature: keyof AppFeatures): boolean {
     return this.#env.features[feature];

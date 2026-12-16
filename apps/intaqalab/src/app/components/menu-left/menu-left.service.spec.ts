@@ -1,10 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, Router } from '@angular/router';
-import { FeatureFlagService } from '@intaqalab/config';
+import { type AppFeatures, FeatureFlagService } from '@intaqalab/config';
 import { AuthService, Role } from '@intaqalab/core';
 import { Subject } from 'rxjs';
 
 import { CommandsTabService } from '../../services/tabs/commands-tab-service';
+import { MENU_TREE } from './menu-left.config';
 import { MenuLeftService } from './menu-left.service';
 
 const createRouterMock = (initialUrl = '/') => {
@@ -34,12 +35,16 @@ describe('MenuLeftService', () => {
   let tabsMock: ReturnType<typeof createTabsServiceMock>;
   let featureFlagsMock: { tabsNavigation: ReturnType<typeof vi.fn>; isEnabled: ReturnType<typeof vi.fn> };
 
-  const setup = (initialUrl = '/', executionEnabled = true) => {
+  const setup = (initialUrl = '/', executionEnabled = true, eventLogEnabled = true) => {
     routerMock = createRouterMock(initialUrl);
     tabsMock = createTabsServiceMock();
     featureFlagsMock = {
       tabsNavigation: vi.fn().mockReturnValue(false),
-      isEnabled: vi.fn().mockReturnValue(executionEnabled),
+      isEnabled: vi
+        .fn()
+        .mockImplementation((feature: keyof AppFeatures) =>
+          feature === 'enableEventLog' ? eventLogEnabled : executionEnabled,
+        ),
     };
     const authServiceMock = createAuthServiceMock();
 
@@ -75,6 +80,13 @@ describe('MenuLeftService', () => {
       const { service } = setup('/', false);
 
       expect(service.dataSource().some((node) => node.id === 'EXECUTION')).toBe(false);
+    });
+
+    it.each([true, false])('should show Event Log only when enabled (%s)', (enabled) => {
+      const { service } = setup('/', true, enabled);
+
+      expect(service.dataSource().some((node) => node.id === 'EVENT_LOG')).toBe(enabled);
+      expect(service.dataSource().some((node) => node.id === 'EXECUTION')).toBe(true);
     });
   });
 
@@ -149,6 +161,17 @@ describe('MenuLeftService', () => {
   });
 
   describe('navigate() with URL-based actions', () => {
+    it.each([true, false])('should navigate to Event Log only when enabled (%s)', (enabled) => {
+      const { service } = setup('/', true, enabled);
+      const node = MENU_TREE.find((entry) => entry.id === 'EVENT_LOG');
+      if (!node) throw new Error('Event Log menu node is missing');
+
+      service.navigate(node);
+
+      expect(routerMock.navigateByUrl.mock.calls).toEqual(enabled ? [['/event-log']] : []);
+      expect(service.activeNodeId()).toBe(enabled ? 'EVENT_LOG' : null);
+    });
+
     it.each([
       [
         { name: 'MENU_LEFT.CATALOG.OPTIONS.TRIAL_TYPE', id: 'MASTER_DATA_TRIAL_TYPE' as const },

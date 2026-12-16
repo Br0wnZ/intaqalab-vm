@@ -48,7 +48,10 @@ export class EquipmentCatalogService {
         params: {
           categoryId: category,
           status: 'IN_USE',
-          ...(category === EquipmentTypeEnum.DOPPLER_RADAR || category === EquipmentTypeEnum.BALANCE
+          ...(category === EquipmentTypeEnum.DOPPLER_RADAR ||
+          category === EquipmentTypeEnum.BALANCE ||
+          category === EquipmentTypeEnum.PRESSURE_GAUGE ||
+          category === EquipmentTypeEnum.PROBE
             ? { itemType: ['STANDARD'] }
             : {}),
         },

@@ -120,6 +120,7 @@ export class ExecutionPageFacade {
     return resolveWidgetsByMeasurements(this.#allWidgets, activeVisibleTagIds);
   });
   readonly hasUnsavedChanges = this.#widgetState.hasUnsavedChanges;
+  readonly canSaveChanges = computed(() => !this.#store.executionCapabilities().isReadOnly);
   readonly isSaving = this.#isSaving.asReadonly();
   readonly placedWidgets = this.#widgetState.placedWidgets;
   /**
@@ -537,6 +538,8 @@ export class ExecutionPageFacade {
   }
 
   async saveAllChanges(): Promise<void> {
+    if (!this.canSaveChanges()) return;
+
     this.#isSaving.set(true);
     try {
       await this.#widgetState.saveAllDirtyForms();

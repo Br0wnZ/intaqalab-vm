@@ -161,15 +161,18 @@ describe('munition-introduction.mapper', () => {
       // Active weight = first entry
       expect(mapped.weight).toEqual(mapped.weightDataByBalance['101']);
 
-      expect(mapped.acondicionamiento).toEqual({
+      expect(mapped.acondicionamiento).toMatchObject({
         camara: '202',
         componente: 'comp-1',
-        fechaHoraEntrada: '2026-08-27T08:00',
-        fechaHoraSalida: '2026-08-27T10:00',
         temperatura: 20,
         temperaturaCorregida: 21,
         observaciones: 'Chamber OK',
       });
+      const localEntry = mapped.acondicionamiento.fechaHoraEntrada;
+      const localExit = mapped.acondicionamiento.fechaHoraSalida;
+      if (!localEntry || !localExit) throw new Error('Mapped conditioning dates are missing');
+      expect(new Date(localEntry).toISOString()).toBe('2026-08-27T08:00:00.000Z');
+      expect(new Date(localExit).toISOString()).toBe('2026-08-27T10:00:00.000Z');
     });
 
     it('should map known balanceIds to frontend keys (bal-01, bal-02)', () => {
@@ -333,6 +336,26 @@ describe('munition-introduction.mapper', () => {
       expect(bal02Entry?.weight).toBe(41);
 
       expect(comp.conditioningData?.climaticChamberId).toBe(21045);
+    });
+
+    it('serializes conditioning entry and exit timestamps as UTC ISO strings with seconds', () => {
+      const entryDate = '2026-08-21T10:35:01';
+      const exitDate = '2026-08-21T11:35:02';
+      const request = mapMunitionStateToRequest({
+        componentId: 'comp-1',
+        identificacion: {},
+        weightDataByBalance: {},
+        acondicionamiento: {
+          fechaHoraEntrada: entryDate,
+          fechaHoraSalida: exitDate,
+        },
+      });
+      const conditioningData = request.components[0]?.conditioningData;
+
+      expect(conditioningData?.chamberEntryDateTime).toBe(new Date(entryDate).toISOString().replace(/\.\d{3}Z$/, 'Z'));
+      expect(conditioningData?.chamberExitDateTime).toBe(new Date(exitDate).toISOString().replace(/\.\d{3}Z$/, 'Z'));
+      expect(conditioningData?.chamberEntryDateTime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+      expect(conditioningData?.chamberExitDateTime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     });
 
     it('should serialize entered weight data without a selected balance', () => {

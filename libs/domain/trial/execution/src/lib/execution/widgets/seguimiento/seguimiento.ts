@@ -305,7 +305,7 @@ export class SeguimientoWidget extends BaseFormWidgetComponent {
     () => this.#isDesEnvironment && this.#userRoles().includes(Role.INTAQALAB_ADMIN),
   );
   protected readonly canRecalculateCalibry = computed(
-    () => this.canShowCalibryControls() && Boolean(this.#store.fireTrialId()),
+    () => this.canShowCalibryControls() && !this.#store.isTrialReadOnly() && Boolean(this.#store.fireTrialId()),
   );
   protected readonly calibryStatus = computed(() => this.#store.shotMeasurements()?.calibryCalculation.status ?? null);
   protected readonly calibryStatusLabelKey = computed(() => {
@@ -533,7 +533,7 @@ export class SeguimientoWidget extends BaseFormWidgetComponent {
 
   protected recalculateCalibryCalculation(): void {
     const fireTrialId = this.#store.fireTrialId();
-    if (!this.canShowCalibryControls() || !fireTrialId) {
+    if (this.#store.isTrialReadOnly() || !this.canShowCalibryControls() || !fireTrialId) {
       return;
     }
     void this.#store.recalculateCalibryCalculation(fireTrialId, 'CET_SEG_VEL');

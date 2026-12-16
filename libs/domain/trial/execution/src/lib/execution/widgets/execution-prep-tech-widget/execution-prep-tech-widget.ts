@@ -114,15 +114,15 @@ const TECH_PROFILE_CONFIG: Record<TechProfile, TechProfileConfig> = {
           @if (formState().dirty) {
             <span
               data-testid="dirty-dot"
-              [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_TECH.DIRTY_ARIA' | translate"
               class="size-1.5 rounded-full bg-orange-500 shrink-0"
+              [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.EXEC_PREP_TECH.DIRTY_ARIA' | translate"
             ></span>
           }
         </mat-card-title>
       </mat-card-header>
 
       <!-- 📋 Content -->
-      <mat-card-content intaReadonlyContent class="flex-1 !pt-3 overflow-auto flex flex-col">
+      <mat-card-content class="flex-1 !pt-3 overflow-auto flex flex-col" [intaReadonlyContent]="isReadOnly()">
         <!-- Estado de carga -->
         @if (isLoadingReadiness()) {
           <div class="flex items-center justify-center h-full text-slate-400 text-xs gap-2">
@@ -272,6 +272,7 @@ export class ExecutionPrepTechWidgetComponent extends BaseFormWidgetComponent {
   override readonly widgetStateService = inject(WidgetStateService);
   readonly #store = inject(ExecutionStore);
   readonly #trialShots = injectTrialShots();
+  readonly isReadOnly = computed(() => !this.#store.executionCapabilities().canEditSetup);
   readonly #translate = inject(TranslateService);
   readonly #toastr = inject(ToastrService);
 
@@ -358,16 +359,19 @@ export class ExecutionPrepTechWidgetComponent extends BaseFormWidgetComponent {
 
   /** Marcar/desmarcar todas las series */
   toggleSelectAll(checked: boolean): void {
+    if (this.isReadOnly()) return;
     this.seriesReadiness.update((series) => series.map((s) => ({ ...s, ready: checked })));
   }
 
   /** Marcar/desmarcar una serie individual */
   toggleSerie(index: number, checked: boolean): void {
+    if (this.isReadOnly()) return;
     this.seriesReadiness.update((series) => series.map((s, i) => (i === index ? { ...s, ready: checked } : s)));
   }
 
   /** Actualizar observaciones de una serie */
   onObservationsChange(index: number, event: Event): void {
+    if (this.isReadOnly()) return;
     const value = (event.target as HTMLInputElement).value;
     this.seriesReadiness.update((series) => series.map((s, i) => (i === index ? { ...s, observations: value } : s)));
   }
@@ -381,6 +385,7 @@ export class ExecutionPrepTechWidgetComponent extends BaseFormWidgetComponent {
    * (descarta cambios no guardados).
    */
   resetForm(): void {
+    if (this.isReadOnly()) return;
     const apiProfile = TECH_PROFILE_TO_API[this.profile()];
     const storedItem = this.#store.profilesReadiness()?.find((p) => p.profile === apiProfile);
     const planningSeries = this.#store.planningSeries();
@@ -412,6 +417,8 @@ export class ExecutionPrepTechWidgetComponent extends BaseFormWidgetComponent {
    * El store actualiza `profilesReadiness` con la respuesta y sincroniza `techUnits[]`.
    */
   async saveForm(): Promise<void> {
+    if (this.isReadOnly()) return;
+
     const fireTrialId = this.#store.fireTrialId();
     if (!fireTrialId) return;
 

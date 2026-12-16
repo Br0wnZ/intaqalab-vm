@@ -28,6 +28,7 @@ import { ExecutionHeader } from './execution-header/execution-header';
         [executionData]="executionData()"
         [shotInfo]="shotInfo()"
         [hasUnsavedChanges]="hasUnsavedChanges()"
+        [canSaveChanges]="canSaveChanges()"
         [isSaving]="isSaving()"
         [editMode]="isEditMode()"
         [canSelectEquipment]="canSelectEquipment()"
@@ -102,6 +103,7 @@ export class Execution implements OnDestroy {
   readonly showAllWidgets = this.#executionFacade.showAllWidgets;
   readonly isAdmin = this.#executionFacade.isAdmin;
   readonly hasUnsavedChanges = this.#executionFacade.hasUnsavedChanges;
+  readonly canSaveChanges = this.#executionFacade.canSaveChanges;
   readonly isSaving = this.#executionFacade.isSaving;
   readonly isLoading = this.#executionFacade.isLoading;
   readonly loadError = this.#executionFacade.loadError;

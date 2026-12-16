@@ -145,6 +145,7 @@ export const MENU_TREE: MenuNode[] = [
     name: 'MENU_LEFT.EVENT_LOG',
     id: 'EVENT_LOG',
     iconName: 'eventLog',
+    feature: 'enableEventLog',
     roles: [...MENU_EVENT_LOG_ROLES],
   },
 

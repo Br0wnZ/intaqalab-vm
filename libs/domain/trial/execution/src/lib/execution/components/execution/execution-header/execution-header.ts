@@ -1,5 +1,5 @@
 import { DatePipe, NgClass } from '@angular/common';
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
@@ -8,7 +8,8 @@ import { isDesEnvironment } from '@intaqalab/config';
 import { ALL_ROLES_EXCEPT_VIEWER, Role } from '@intaqalab/core';
 import { TrialStatus } from '@intaqalab/models';
 import { IntaIconComponent, ValueTooltip, getTrialStatusToneClass } from '@intaqalab/ui';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+import { ToastrService } from 'ngx-toastr';
 
 import type { ExecutionHeaderData, ExecutionShotInfo } from '../../../models/execution-page.models';
 import { mapSelectedShotStatusClass, mapSelectedShotStatusLabel } from '../../../widgets/utils/selection-options';
@@ -61,7 +62,7 @@ import { mapSelectedShotStatusClass, mapSelectedShotStatusLabel } from '../../..
           </span>
         </div>
 
-        @if (actionItems.length === 1) {
+        @if (hasStandaloneAction()) {
           @for (item of actionItems; track item.label) {
             <button mat-flat-button color="primary" (click)="item.action()">
               {{ item.label | translate }}
@@ -108,9 +109,9 @@ import { mapSelectedShotStatusClass, mapSelectedShotStatusLabel } from '../../..
             style="color: var(--inta-color-primary)"
             class="!bg-transparent !shadow-none !size-12"
             [attr.aria-label]="'COMMONS.SAVE' | translate"
-            [disabled]="isSaving() || !hasUnsavedChanges()"
-            [class.!opacity-30]="isSaving() || !hasUnsavedChanges()"
-            [attr.aria-disabled]="isSaving() || !hasUnsavedChanges()"
+            [disabled]="isSaving() || !hasUnsavedChanges() || !canSaveChanges()"
+            [class.!opacity-30]="isSaving() || !hasUnsavedChanges() || !canSaveChanges()"
+            [attr.aria-disabled]="isSaving() || !hasUnsavedChanges() || !canSaveChanges()"
             (click)="saveRequested.emit()"
           >
             <mat-icon class="!text-[32px] !size-[32px]">save</mat-icon>
@@ -206,9 +207,12 @@ import { mapSelectedShotStatusClass, mapSelectedShotStatusLabel } from '../../..
 })
 export class ExecutionHeader {
   readonly #canModifyPlanningInEnvironment = isDesEnvironment();
+  readonly #translate = inject(TranslateService);
+  readonly #toastr = inject(ToastrService);
   readonly executionData = input.required<ExecutionHeaderData>();
   readonly shotInfo = input.required<ExecutionShotInfo>();
   readonly hasUnsavedChanges = input.required<boolean>();
+  readonly canSaveChanges = input(true);
   readonly isSaving = input.required<boolean>();
   readonly editMode = input.required<boolean>();
   readonly canSelectEquipment = input.required<boolean>();
@@ -225,8 +229,40 @@ export class ExecutionHeader {
       ...(this.canViewModifications()
         ? [{ label: 'TRIAL_EXECUTION.ACTION_VIEW_MODIFICATIONS', action: () => this.viewModifications.emit() }]
         : []),
+      ...(this.#canGenerateReport()
+        ? [{ label: 'TRIAL_EXECUTION.ACTION_GENERATE_REPORT', action: () => this.showReportGenerationToast() }]
+        : []),
     ];
   });
+
+  readonly hasStandaloneAction = computed(() => {
+    const items = this.actionMenuItems();
+    return items.length === 1 && items[0]?.label !== 'TRIAL_EXECUTION.ACTION_GENERATE_REPORT';
+  });
+
+  #canGenerateReport(): boolean {
+    const status = this.executionData().statusValue;
+    const canGenerateByStatus = status === TrialStatus.EXECUTED || status === TrialStatus.ANALYZING;
+    const canGenerateByRole = this.userRoles().some(
+      (role) =>
+        role === Role.INTAQALAB_ADMIN ||
+        role === Role.INTAQALAB_PLANNING_ANALYSIS_HEAD ||
+        role === Role.INTAQALAB_TRIAL_CONSULTANT,
+    );
+
+    return canGenerateByStatus && canGenerateByRole;
+  }
+
+  showReportGenerationToast(): void {
+    const trialNumber = this.executionData()
+      .code.replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+    const message = this.#translate.instant('TRIAL_EXECUTION.REPORT_GENERATION.INFO', { trialNumber });
+    this.#toastr.info(message, undefined, { enableHtml: true });
+  }
 
   #getStateActions(status: TrialStatus | undefined) {
     const roles = this.userRoles();

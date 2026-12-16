@@ -18,6 +18,7 @@ import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ExecutionStore } from '../../+state/execution.store';
+import { resolveTrialExecutionCapabilities } from '../../+state/policies/trial-execution-policy';
 import { PlanningChangesService, type PlanningModification, PlanningModificationsService } from '../../data-access';
 import { EquipmentPlanningService } from '../../services/equipment-planning.service';
 import {
@@ -82,6 +83,7 @@ describe('ExecutionPageFacade (planning modifications)', () => {
       planningSeries: signal([]),
       activeSerieId: signal<string | null>(null),
       activeShotId: signal<string | null>(null),
+      executionCapabilities: vi.fn(() => resolveTrialExecutionCapabilities(status, { executionActive: false })),
       isExecutionStarted: signal(true),
       isLoadingExecutionState: signal(false),
       isLoadingExecutionProgress: signal(false),
@@ -186,6 +188,20 @@ describe('ExecutionPageFacade (planning modifications)', () => {
       closeButton: true,
     });
   });
+
+  it.each([TrialStatus.EXECUTED, TrialStatus.CLOSED, TrialStatus.UNDER_REVIEW])(
+    'blocks saving widget drafts when trial status is %s',
+    async (status) => {
+      const { facade } = createSetup({ status });
+      const widgetState = TestBed.inject(WidgetStateService);
+      const saveSpy = vi.spyOn(widgetState, 'saveAllDirtyForms');
+
+      expect(facade.canSaveChanges()).toBe(false);
+      await facade.saveAllChanges();
+
+      expect(saveSpy).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([new HttpErrorResponse({ status: 500 }), new Error('Reactivation failed')])(
     'rethrows unhandled reactivation error %s without a warning',

@@ -76,17 +76,25 @@ import { SuplementoDetailFormComponent } from '../component-detail-form/suplemen
               <mat-form-field appearance="outline" class="w-full" [subscriptSizing]="'dynamic'">
                 <mat-select
                   id="munitionType"
+                  name="munitionType"
                   clearable
                   data-testid="munition-type-select"
-                  [value]="selectedMunitionTypeId()"
+                  [ngModel]="selectedMunitionTypeId()"
+                  [required]="!hasValidComponents()"
                   [placeholder]="'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.MUNITION_TYPE_PLACEHOLDER' | translate"
-                  (selectionChange)="onMunitionTypeChange($event.value)"
+                  (ngModelChange)="onMunitionTypeChange($event)"
+                  #munitionTypeControl="ngModel"
                 >
                   @for (type of munitionTypes(); track type.id) {
                     <mat-option [value]="type.id">{{ type.label }}</mat-option>
                   }
                 </mat-select>
               </mat-form-field>
+              @if (munitionTypeControl.touched && !hasValidComponents() && !selectedMunitionTypeId()) {
+                <div role="alert" class="mt-1 break-words text-xs leading-4 text-client-error">
+                  {{ 'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.VALIDATION.MUNITION_TYPE_REQUIRED' | translate }}
+                </div>
+              }
             </div>
 
             <!-- Denominación -->
@@ -99,10 +107,13 @@ import { SuplementoDetailFormComponent } from '../component-detail-form/suplemen
                   id="denomination"
                   clearable
                   data-testid="denomination-select"
+                  name="denomination"
                   [placeholder]="'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.OPTIONS.SELECT' | translate"
                   [disabled]="!selectedMunitionTypeId()"
+                  [required]="!hasValidComponents()"
                   [(ngModel)]="formData.denomination"
                   (openedChange)="onDenominationPanelToggle($event)"
+                  #denominationControl="ngModel"
                 >
                   <div class="px-3 py-2">
                     <input
@@ -128,6 +139,11 @@ import { SuplementoDetailFormComponent } from '../component-detail-form/suplemen
                   }
                 </mat-select>
               </mat-form-field>
+              @if (denominationControl.touched && !hasValidComponents() && !formData.denomination) {
+                <div role="alert" class="mt-1 break-words text-xs leading-4 text-client-error">
+                  {{ 'TRIAL_PLANNING.MUNITIONS.VALIDATION.DENOMINATION_REQUIRED' | translate }}
+                </div>
+              }
             </div>
 
             <!-- Lote -->
@@ -155,8 +171,12 @@ import { SuplementoDetailFormComponent } from '../component-detail-form/suplemen
                   id="assignedShotIds"
                   clearable
                   multiple
+                  data-testid="assigned-shots-select"
+                  required
+                  name="assignedShotIds"
                   [placeholder]="'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.ASSOCIATED_SHOTS' | translate"
                   [(ngModel)]="formData.assignedShotIds"
+                  #assignedShotsControl="ngModel"
                 >
                   <div class="px-3 py-2 border-b border-gray-200">
                     <mat-checkbox
@@ -176,6 +196,11 @@ import { SuplementoDetailFormComponent } from '../component-detail-form/suplemen
                   }
                 </mat-select>
               </mat-form-field>
+              @if (assignedShotsControl.touched && !formData.assignedShotIds?.length) {
+                <div role="alert" class="mt-1 break-words text-xs leading-4 text-client-error">
+                  {{ 'TRIAL_PLANNING.MUNITIONS.VALIDATION.ASSIGNED_SHOTS_REQUIRED' | translate }}
+                </div>
+              }
             </div>
 
             <!-- Nº máx. fallos permitido -->
@@ -218,7 +243,7 @@ import { SuplementoDetailFormComponent } from '../component-detail-form/suplemen
                 />
               </mat-form-field>
               @if (getClientNumberError(formData.clientNumber)) {
-                <div class="text-red-600 text-xs mt-1">
+                <div role="alert" class="mt-1 break-words text-xs leading-4 text-client-error">
                   {{ getClientNumberError(formData.clientNumber) }}
                 </div>
               }
@@ -710,13 +735,7 @@ import { SuplementoDetailFormComponent } from '../component-detail-form/suplemen
       </mat-dialog-content>
 
       <mat-dialog-actions class="!flex !justify-center !gap-3 !px-6 !pb-6 !pt-4">
-        <button
-          mat-flat-button
-          [disabled]="
-            !formData.assignedShotIds || formData.assignedShotIds.length === 0 || hasConditioningLimitViolation
-          "
-          (click)="onApply()"
-        >
+        <button mat-flat-button [disabled]="isApplyDisabled()" (click)="onApply()">
           {{ 'TRIAL_PLANNING.MUNITIONS.MASSIVE_CONFIG_DIALOG.APPLY_BUTTON' | translate }}
         </button>
         <button mat-stroked-button (click)="onCancel()">
@@ -834,15 +853,6 @@ export class MassiveMunitionsConfigurationDialog {
 
   get isConditioningEnabled(): boolean {
     return this.formData.reconditioning !== undefined;
-  }
-
-  protected get hasConditioningLimitViolation(): boolean {
-    return (
-      this.#hasReconditioningValueAboveMaximum(this.formData.reconditioning) ||
-      (this.formData.selectedComponents ?? []).some((component) =>
-        this.#hasReconditioningValueAboveMaximum(this.formData.componentsData[component]?.reconditioning),
-      )
-    );
   }
 
   #hasReconditioningValueAboveMaximum(data?: ReconditioningData | null): boolean {
@@ -1065,11 +1075,20 @@ export class MassiveMunitionsConfigurationDialog {
     }
 
     if (!this.hasValidComponents()) {
+      if (!this.selectedMunitionTypeId()) {
+        errors.push(
+          this.#translate.instant('TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.VALIDATION.MUNITION_TYPE_REQUIRED'),
+        );
+      }
       if (!this.formData.denomination) {
         errors.push(
           this.#translate.instant('TRIAL_PLANNING.MUNITIONS.MASSIVE_CONFIG_DIALOG.VALIDATION.DENOMINATION_REQUIRED'),
         );
       }
+    }
+
+    if (!this.formData.assignedShotIds?.length) {
+      errors.push(this.#translate.instant('TRIAL_PLANNING.MUNITIONS.VALIDATION.ASSIGNED_SHOTS_REQUIRED'));
     }
 
     if (this.formData.reconditioning) {
@@ -1183,6 +1202,10 @@ export class MassiveMunitionsConfigurationDialog {
     };
   }
 
+  isApplyDisabled(): boolean {
+    return !this.#validateForm().valid;
+  }
+
   onApply(): void {
     if (this.formData.maxAllowedErrors < 0) {
       this.formData.maxAllowedErrors = 0;
@@ -1197,8 +1220,6 @@ export class MassiveMunitionsConfigurationDialog {
     const validation = this.#validateForm();
 
     if (!validation.valid) {
-      console.error('Errores de validación:', validation.errors);
-      alert(`Errores de validación:\n${validation.errors.join('\n')}`);
       return;
     }
 

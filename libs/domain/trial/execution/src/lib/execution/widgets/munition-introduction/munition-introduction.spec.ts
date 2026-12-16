@@ -421,7 +421,7 @@ describe('MunitionIntroduction', () => {
       const component = update.mock.calls[0]?.[3].components[0];
       expect(component?.identificationData?.observations).toBe('Prepared identification');
       expect(component?.weightData?.[0]?.weight).toBe(999);
-      expect(component?.conditioningData?.chamberEntryDateTime).toBe('2026-08-21T08:00');
+      expect(component?.conditioningData?.chamberEntryDateTime).toBe('2026-08-21T08:00:00Z');
       expect(component?.conditioningData?.observations).toBe('Prepared conditioning');
       expect(saveWeights).toHaveBeenCalledOnce();
       expect(saveConditioning).toHaveBeenCalledOnce();

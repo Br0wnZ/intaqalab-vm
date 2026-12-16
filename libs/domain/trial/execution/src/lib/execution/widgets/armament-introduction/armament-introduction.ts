@@ -1005,7 +1005,7 @@ export class ArmamentIntroductionComponent extends BaseFormWidgetComponent {
 
   /** Abre el modal de configuración masiva */
   async openMassConfig(): Promise<void> {
-    if (!this.canMassConfigure()) return;
+    if (this.#store.isTrialReadOnly() || !this.canMassConfigure()) return;
     const state = this.#store.armamentIntroduction();
     const result = await firstValueFrom(
       this.#dialog

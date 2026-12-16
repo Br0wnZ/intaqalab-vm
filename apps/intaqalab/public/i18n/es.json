@@ -1279,6 +1279,10 @@
     "ACTION_START": "Iniciar ejecución",
     "ACTION_STOP": "Interrumpir ejecución",
     "ACTION_VIEW_MODIFICATIONS": "Ver modificaciones",
+    "ACTION_GENERATE_REPORT": "Generar informe",
+    "REPORT_GENERATION": {
+      "INFO": "Se está generando el informe para la prueba {{trialNumber}}. Una vez generado se podrá consultar en: <a href=\"/trial/list?planning=true\">Listado de pruebas</a>"
+    },
     "ADD": "Añadir",
     "CATEGORIES": {
       "BALISTICA": "Balística",
@@ -2576,7 +2580,11 @@
         "TITLE": "Serie {{index}} - {{name}}",
         "add_munition": "Añadir munición"
       },
-      "TITLE": "Municiones"
+      "TITLE": "Municiones",
+      "VALIDATION": {
+        "ASSIGNED_SHOTS_REQUIRED": "Debe seleccionar al menos un disparo asociado",
+        "DENOMINATION_REQUIRED": "Denominación es requerida"
+      }
     },
     "RATING_CRITERIA": {
       "COLUMNS": {

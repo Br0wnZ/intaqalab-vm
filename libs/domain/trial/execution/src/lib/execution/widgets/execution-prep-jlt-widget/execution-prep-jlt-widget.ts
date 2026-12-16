@@ -60,7 +60,11 @@ import { mapPlanningSeriesToOptions } from '../utils/selection-options';
 
             <!-- Selector de serie -->
             <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select ml-2">
-              <mat-select [value]="selectedSerie()" (valueChange)="setActiveSerie($event)">
+              <mat-select
+                [value]="selectedSerie()"
+                [disabled]="!canBrowseShots()"
+                (valueChange)="setActiveSerie($event)"
+              >
                 @for (serie of serieOptions(); track serie.value) {
                   <mat-option [value]="serie.value">{{ serie.label }}</mat-option>
                 }
@@ -103,10 +107,13 @@ import { mapPlanningSeriesToOptions } from '../utils/selection-options';
       </mat-card-header>
 
       <!-- 📋 Content (3 Columnas) -->
-      <mat-card-content intaReadonlyContent class="flex-1 !p-3">
+      <mat-card-content class="flex-1 !p-3">
         <div class="h-full grid grid-cols-1 lg:grid-cols-3 gap-4">
           <!-- 🛡️ Columna 1: JLT Inputs (Equipos fijos) -->
-          <div class="flex flex-col min-w-0 h-full border-r border-slate-100 pr-4">
+          <div
+            class="flex flex-col min-w-0 h-full border-r border-slate-100 pr-4"
+            [intaReadonlyContent]="isJltReadOnly()"
+          >
             <div class="flex items-center gap-2 justify-between mb-1 shrink-0">
               <mat-checkbox
                 class="small-checkbox green-checkbox"
@@ -178,7 +185,11 @@ import { mapPlanningSeriesToOptions } from '../utils/selection-options';
 
             <div class="flex items-center gap-2 mb-3 shrink-0">
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select flex-1">
-                <mat-select [value]="resolvedSerieId()" (valueChange)="setActiveSerie($event)">
+                <mat-select
+                  [value]="resolvedSerieId()"
+                  [disabled]="!canBrowseShots()"
+                  (valueChange)="setActiveSerie($event)"
+                >
                   @for (serie of serieOptions(); track serie.value) {
                     <mat-option [value]="serie.value">{{ serie.label }}</mat-option>
                   }
@@ -186,7 +197,11 @@ import { mapPlanningSeriesToOptions } from '../utils/selection-options';
               </mat-form-field>
 
               <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select flex-1">
-                <mat-select [value]="resolvedShotId()" (valueChange)="setActiveShot($event)">
+                <mat-select
+                  [value]="resolvedShotId()"
+                  [disabled]="!canBrowseShots()"
+                  (valueChange)="setActiveShot($event)"
+                >
                   @for (shot of shotOptions(); track shot.value) {
                     <mat-option [value]="shot.value" [disabled]="shot.disabled">{{ shot.label }}</mat-option>
                   }
@@ -243,6 +258,13 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
     mapPlanningSeriesToOptions(this.#trialShots.series() ?? this.#executionStore.planningSeries()),
   );
 
+  readonly #capabilities = computed(() => this.#executionStore.executionCapabilities());
+  readonly #canBrowseCompletedShots = computed(
+    () => this.#capabilities().canBrowseShots && this.#capabilities().isReadOnly,
+  );
+  readonly canBrowseShots = computed(() => this.#capabilities().canBrowseShots);
+  readonly isJltReadOnly = computed(() => !this.#capabilities().canEditSetup);
+
   readonly shotOptions = computed(() => {
     const serieId = this.resolvedSerieId();
     const planningSeries = this.#trialShots.series() ?? this.#executionStore.planningSeries() ?? [];
@@ -257,7 +279,7 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
       return serie.shots.map((shot, index) => ({
         value: shot.id,
         label: formatShotLabel(shot.globalNumber, index),
-        disabled: firedShotIds.has(shot.id),
+        disabled: !this.#canBrowseCompletedShots() && firedShotIds.has(shot.id),
       }));
     }
 
@@ -265,7 +287,7 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
       return progressShots.map((shot, index) => ({
         value: shot.shotId,
         label: `Disparo ${index + 1}`,
-        disabled: shot.status === 'FIRED',
+        disabled: !this.#canBrowseCompletedShots() && shot.status === 'FIRED',
       }));
     }
 
@@ -369,12 +391,17 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
     const executionStatus = this.#executionStatus();
     const executionInProgress = executionStatus === 'ACTIVE' || executionStatus === 'IN_PROGRESS';
 
-    return executionInProgress && this.canExecuteActions() && this.isAllReady();
+    return executionInProgress && this.#capabilities().canFireShot && this.canExecuteActions() && this.isAllReady();
   });
 
-  readonly canSelectShot = computed(
-    () => this.canExecuteActions() && !this.#executionStore.isLoadingJltPreparation() && this.isAllReady(),
-  );
+  readonly canSelectShot = computed(() => {
+    return (
+      this.#capabilities().canConfirmShotSelection &&
+      this.canExecuteActions() &&
+      !this.#executionStore.isLoadingJltPreparation() &&
+      this.isAllReady()
+    );
+  });
 
   #lastLoadedJltPreparationKey: string | null = null;
 
@@ -425,10 +452,12 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
   }
 
   updateJlt(field: keyof JltStatus, value: boolean): void {
+    if (this.isJltReadOnly()) return;
     this.jltDraft.update((draft) => ({ ...draft, [field]: value }));
   }
 
   setActiveSerie(serieId: string): void {
+    if (!this.canBrowseShots()) return;
     this.selectedSerie.set(serieId);
 
     this.selectedShot.set(this.shotOptions().find((shot) => !shot.disabled)?.value ?? null);
@@ -438,7 +467,7 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
   }
 
   setActiveShot(shotId: string): void {
-    if (this.#isShotDisabled(shotId)) {
+    if (!this.canBrowseShots() || this.#isShotDisabled(shotId)) {
       return;
     }
 
@@ -446,6 +475,7 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
   }
 
   selectCurrentShot(): void {
+    if (!this.canSelectShot()) return;
     const trialId = this.fireTrialId();
     const serieId = this.resolvedSerieId();
     const shotId = this.resolvedShotId();
@@ -466,15 +496,18 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
   }
 
   updateJltObservations(event: Event): void {
+    if (this.isJltReadOnly()) return;
     const value = (event.target as HTMLTextAreaElement).value;
     this.jltDraft.update((draft) => ({ ...draft, observations: value }));
   }
 
   resetForm(): void {
+    if (this.isJltReadOnly()) return;
     this.jltDraft.set(this.#executionStore.jltStatus());
   }
 
   async saveForm(): Promise<void> {
+    if (this.isJltReadOnly()) return;
     const trialId = this.fireTrialId();
     const serieId = this.resolvedSerieId();
     if (!trialId || !serieId) {

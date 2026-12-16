@@ -1279,6 +1279,10 @@
     "ACTION_START": "Ausführung starten",
     "ACTION_STOP": "Ausführung unterbrechen",
     "ACTION_VIEW_MODIFICATIONS": "Änderungen anzeigen",
+    "ACTION_GENERATE_REPORT": "Bericht erstellen",
+    "REPORT_GENERATION": {
+      "INFO": "Der Bericht für den Versuch {{trialNumber}} wird erstellt. Sobald er erstellt wurde, ist er hier verfügbar: <a href=\"/trial/list?planning=true\">Versuchsliste</a>"
+    },
     "ADD": "Hinzufügen",
     "CATEGORIES": {
       "BALISTICA": "Ballistik",
@@ -2576,7 +2580,11 @@
         "TITLE": "Serie {{index}} - {{name}}",
         "add_munition": "Munition hinzufügen"
       },
-      "TITLE": "Munition"
+      "TITLE": "Munition",
+      "VALIDATION": {
+        "ASSIGNED_SHOTS_REQUIRED": "Wählen Sie mindestens einen zugeordneten Schuss aus",
+        "DENOMINATION_REQUIRED": "Bezeichnung ist erforderlich"
+      }
     },
     "RATING_CRITERIA": {
       "COLUMNS": {

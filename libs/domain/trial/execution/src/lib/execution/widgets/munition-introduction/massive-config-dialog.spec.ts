@@ -74,13 +74,13 @@ describe('MassiveConfigDialog', () => {
     const entryInput = screen.getByLabelText(/FECHA_HORA_ENTRADA_LABEL/);
     expect(entryInput).not.toHaveAttribute('readonly');
     expect(entryInput).toHaveAttribute('type', 'datetime-local');
-    expect(entryInput).toHaveAttribute('step', '60');
+    expect(entryInput).toHaveAttribute('step', '1');
     expect(screen.queryByLabelText(/FECHA_HORA_SALIDA_LABEL/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/EQUIPO_LABEL/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/TEMPERATURA_PROGRAMADA_LABEL/)).not.toBeInTheDocument();
     expect(screen.queryByText('play_circle_outline')).not.toBeInTheDocument();
     expect(screen.queryByText('stop_circle')).not.toBeInTheDocument();
-    fireEvent.input(entryInput, { target: { value: '2026-10-15T08:30' } });
+    fireEvent.input(entryInput, { target: { value: '2026-10-15T08:30:01' } });
 
     const seriesSelect = (await loader.getAllHarnesses(MatSelectHarness))[0];
     if (!seriesSelect) throw new Error('Series select not found');
@@ -97,7 +97,7 @@ describe('MassiveConfigDialog', () => {
           componentId: 'component-1',
           conditioningData: {
             climaticChamberId: 21045,
-            chamberEntryDateTime: new Date('2026-10-15T08:30').toISOString(),
+            chamberEntryDateTime: new Date('2026-10-15T08:30:01').toISOString().replace(/\.\d{3}Z$/, 'Z'),
             chamberExitDateTime: null,
           },
         },

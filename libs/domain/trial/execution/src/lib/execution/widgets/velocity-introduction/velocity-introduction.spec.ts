@@ -79,6 +79,9 @@ describe('VelocityIntroduction', () => {
       canEditSetup: !readOnly,
       canUpdateParticipatingEquipment: !readOnly,
       canRegisterNewShots: !readOnly,
+      canBrowseShots: true,
+      canConfirmShotSelection: !readOnly,
+      canFireShot: !readOnly,
       canEditExecutedShots: !readOnly,
       isReadOnly: readOnly,
     };

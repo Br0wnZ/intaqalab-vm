@@ -1,11 +1,4 @@
-import {
-  Component,
-  ViewEncapsulation,
-  computed,
-  inject,
-  linkedSignal,
-  signal,
-} from '@angular/core';
+import { Component, ViewEncapsulation, computed, inject, linkedSignal, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -23,7 +16,7 @@ import type {
   MunitionConditioningBulkConfigurationResponse,
 } from '../../models';
 import { injectClimaticChamberEquipments } from './inject-climatic-chamber-equipments';
-import { resolveCamaraId } from './munition-introduction.mapper';
+import { resolveCamaraId, toDateTimeLocalInput, toUtcIsoDateTime } from './munition-introduction.mapper';
 
 export interface MassiveConfigDialogData {
   fireTrialId: string;
@@ -111,7 +104,7 @@ export type MassiveConfigDialogResult = MunitionConditioningBulkConfigurationRes
               id="munition-mass-entry-date-time"
               matInput
               type="datetime-local"
-              step="60"
+              step="1"
               [value]="fechaHoraEntrada()"
               [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_BTN' | translate"
               (input)="updateFechaHoraEntrada($event)"
@@ -178,7 +171,7 @@ export class MassiveConfigDialog {
   }
 
   captureFechaHoraEntrada(): void {
-    this.fechaHoraEntrada.set(new Date().toISOString().substring(0, 16));
+    this.fechaHoraEntrada.set(toDateTimeLocalInput(new Date()));
   }
 
   openFechaHoraEntradaPicker(input: HTMLInputElement): void {
@@ -244,18 +237,11 @@ export class MassiveConfigDialog {
 
   #toApiDateTime(value: Date | string | null): string | null {
     const parsed = this.#parseDate(value);
-    return parsed ? parsed.toISOString() : null;
+    return toUtcIsoDateTime(parsed);
   }
 
   #toLocalDateTime(value: string | Date | null): string | null {
     const parsed = this.#parseDate(value);
-    if (!parsed) return null;
-
-    const year = parsed.getFullYear();
-    const month = String(parsed.getMonth() + 1).padStart(2, '0');
-    const day = String(parsed.getDate()).padStart(2, '0');
-    const hours = String(parsed.getHours()).padStart(2, '0');
-    const minutes = String(parsed.getMinutes()).padStart(2, '0');
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
+    return toDateTimeLocalInput(parsed);
   }
 }

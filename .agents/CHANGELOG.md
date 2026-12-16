@@ -441,3 +441,67 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/) y [Semantic Ver
 ## [angular-testing-expert - 1.1.5] - 2026-12-03
 
 - Test updatedAt refresh and createDirtyFlag behavior
+
+## [widget-service-integration - 1.5.3] - 2026-12-15
+
+- Document UTC ISO date-time wire contract
+
+## [AGENTS.md - 1.7.3] - 2026-12-15
+
+- Document API date-time wire format
+
+## [execution-domain-expert - 1.5.2] - 2026-12-15
+
+- Document global execution trial read-only statuses
+
+## [ui-design-engineer - 1.1.3] - 2026-12-15
+
+- Document global execution trial read-only statuses
+
+## [widget-service-integration - 1.5.4] - 2026-12-15
+
+- Document global execution trial read-only statuses
+
+## [execution-domain-expert - 1.5.3] - 2026-12-15
+
+- Document canonical trial execution lifecycle and capability mapping
+
+## [widget-service-integration - 1.5.5] - 2026-12-15
+
+- Require canonical lifecycle and policy references in widget integrations
+
+## [ui-design-engineer - 1.1.4] - 2026-12-15
+
+- Document trial lifecycle status distinctions and capability-driven UI
+
+## [AGENTS.md - 1.7.4] - 2026-12-15
+
+- Require canonical trial execution lifecycle references
+
+## [execution-domain-expert - 1.5.4] - 2026-12-15
+
+- Clarify lifecycle phase naming and canonical status references
+
+## [execution-domain-expert - 1.5.5] - 2026-12-15
+
+- Document global capability-based read-only enforcement
+
+## [ui-design-engineer - 1.1.5] - 2026-12-15
+
+- Document global capability-based read-only enforcement
+
+## [widget-service-integration - 1.5.6] - 2026-12-15
+
+- Document global capability-based read-only enforcement
+
+## [widget-service-integration - 1.5.7] - 2026-12-15
+
+- Document W3 fire capability and execution status browsing
+
+## [execution-domain-expert - 1.5.6] - 2026-12-15
+
+- Document separate W3 firing capability
+
+## [execution-domain-expert - 1.5.7] - 2026-12-15
+
+- Clarify runtime PAUSED state scope

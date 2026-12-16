@@ -145,6 +145,7 @@ interface VideoDataIntroductionForm {
           <button
             type="button"
             class="h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer border"
+            [disabled]="shotLock.readOnly()"
             [class]="
               selectorModel().tipoVideo === 'AV'
                 ? 'bg-blue-100/70 text-blue-600 border-blue-400 font-semibold'
@@ -157,6 +158,7 @@ interface VideoDataIntroductionForm {
           <button
             type="button"
             class="h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer border"
+            [disabled]="shotLock.readOnly()"
             [class]="
               selectorModel().tipoVideo === 'C'
                 ? 'bg-blue-100/70 text-blue-600 border-blue-400 font-semibold'
@@ -619,6 +621,7 @@ export class VideoDataIntroduction extends BaseFormWidgetComponent {
   });
 
   updateTipoVideo(tipo: 'AV' | 'C'): void {
+    if (this.shotLock.readOnly()) return;
     this.#persistCurrentVideoDraft();
     this.selectorModel.update((value) => ({ ...value, tipoVideo: tipo }));
     const currentEquipment = this.#activeVideoSelection().equipment;

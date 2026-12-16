@@ -12,6 +12,7 @@ const createMockEnvironment = (partial: Partial<AppEnvironment> = {}): AppEnviro
   features: {
     enableTabsNavigation: false,
     enableExecution: true,
+    enableEventLog: true,
   },
   authConfig: {},
   endpoints: {
@@ -105,7 +106,7 @@ describe('FeatureFlagService', () => {
     it('should read initial tabs navigation value from environment features', () => {
       const service = setup(
         createMockEnvironment({
-          features: { enableTabsNavigation: true, enableExecution: true },
+          features: { enableTabsNavigation: true, enableExecution: true, enableEventLog: true },
         }),
       );
 
@@ -116,7 +117,7 @@ describe('FeatureFlagService', () => {
       localStorage.setItem('ENABLED_TABS_NAVIGATION', 'true');
       const service = setup(
         createMockEnvironment({
-          features: { enableTabsNavigation: false, enableExecution: true },
+          features: { enableTabsNavigation: false, enableExecution: true, enableEventLog: true },
         }),
       );
 

@@ -17,6 +17,7 @@ import {
 import { EquipmentTypeEnum } from '../../../models';
 import { injectClimaticChamberEquipments } from '../inject-climatic-chamber-equipments';
 import type { AcondFormModel } from '../munition-introduction';
+import { toDateTimeLocalInput } from '../munition-introduction.mapper';
 
 @Component({
   selector: 'inta-munition-acondicionamiento-tab',
@@ -145,7 +146,7 @@ import type { AcondFormModel } from '../munition-introduction';
           id="munition-conditioning-entry-date-time"
           matInput
           type="datetime-local"
-          step="60"
+          step="1"
           [value]="fechaHoraEntradaField() ?? ''"
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_BTN' | translate"
           (click)="openFechaHoraEntradaPicker(fechaHoraEntradaInput)"
@@ -170,7 +171,7 @@ import type { AcondFormModel } from '../munition-introduction';
           id="munition-conditioning-exit-date-time"
           matInput
           type="datetime-local"
-          step="60"
+          step="1"
           [value]="fechaHoraSalidaField() ?? ''"
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_BTN' | translate"
           (click)="openFechaHoraSalidaPicker(fechaHoraSalidaInput)"
@@ -205,10 +206,10 @@ export class MunitionAcondicionamientoTabComponent {
     this.#store.munitionIntroduction().acondicionamiento.observaciones,
   );
   readonly fechaHoraEntradaField = signal<string | null>(
-    this.#store.munitionIntroduction().acondicionamiento.fechaHoraEntrada,
+    toDateTimeLocalInput(this.#store.munitionIntroduction().acondicionamiento.fechaHoraEntrada),
   );
   readonly fechaHoraSalidaField = signal<string | null>(
-    this.#store.munitionIntroduction().acondicionamiento.fechaHoraSalida,
+    toDateTimeLocalInput(this.#store.munitionIntroduction().acondicionamiento.fechaHoraSalida),
   );
 
   // ── Dirty por valor: revertir un campo a su valor guardado vuelve a limpiar el formulario ──
@@ -295,7 +296,7 @@ export class MunitionAcondicionamientoTabComponent {
   });
 
   captureFechaHoraEntrada(): void {
-    this.fechaHoraEntradaField.set(new Date().toISOString().substring(0, 16));
+    this.fechaHoraEntradaField.set(toDateTimeLocalInput(new Date()));
   }
 
   openFechaHoraEntradaPicker(input: HTMLInputElement): void {
@@ -311,7 +312,7 @@ export class MunitionAcondicionamientoTabComponent {
   }
 
   captureFechaHoraSalida(): void {
-    this.fechaHoraSalidaField.set(new Date().toISOString().substring(0, 16));
+    this.fechaHoraSalidaField.set(toDateTimeLocalInput(new Date()));
   }
 
   getFormUpdates(): Partial<MunitionIntroAcondicionamientoState> {
@@ -338,8 +339,8 @@ export class MunitionAcondicionamientoTabComponent {
       componente: data.componente !== undefined ? data.componente : m.componente,
     }));
     this.observacionesField.set(data.observaciones ?? null);
-    this.fechaHoraEntradaField.set(data.fechaHoraEntrada ? data.fechaHoraEntrada.substring(0, 16) : null);
-    this.fechaHoraSalidaField.set(data.fechaHoraSalida ? data.fechaHoraSalida.substring(0, 16) : null);
+    this.fechaHoraEntradaField.set(toDateTimeLocalInput(data.fechaHoraEntrada));
+    this.fechaHoraSalidaField.set(toDateTimeLocalInput(data.fechaHoraSalida));
     this.#dirtyTracker.syncSnapshot();
   }
 
@@ -356,8 +357,8 @@ export class MunitionAcondicionamientoTabComponent {
       componente: stored.componente,
     });
     this.observacionesField.set(stored.observaciones);
-    this.fechaHoraEntradaField.set(stored.fechaHoraEntrada ? stored.fechaHoraEntrada.substring(0, 16) : null);
-    this.fechaHoraSalidaField.set(stored.fechaHoraSalida ? stored.fechaHoraSalida.substring(0, 16) : null);
+    this.fechaHoraEntradaField.set(toDateTimeLocalInput(stored.fechaHoraEntrada));
+    this.fechaHoraSalidaField.set(toDateTimeLocalInput(stored.fechaHoraSalida));
     this.#dirtyTracker.syncSnapshot();
   }
 

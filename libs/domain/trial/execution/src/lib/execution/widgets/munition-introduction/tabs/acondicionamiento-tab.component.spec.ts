@@ -16,7 +16,8 @@ describe('MunitionAcondicionamientoTabComponent', () => {
         provideTestingEnvironment(),
         provideHttpClient(),
         provideHttpClientTesting(),
-        ExecutionStore, provideTranslateService(),
+        ExecutionStore,
+        provideTranslateService(),
       ],
     });
 
@@ -60,11 +61,12 @@ describe('MunitionAcondicionamientoTabComponent', () => {
     const input = screen.getByLabelText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_ENTRADA_LABEL');
 
     expect(input).toHaveAttribute('type', 'datetime-local');
+    expect(input).toHaveAttribute('step', '1');
     expect(input).not.toHaveAttribute('readonly');
 
-    fireEvent.input(input, { target: { value: '2026-10-21T09:30' } });
+    fireEvent.input(input, { target: { value: '2026-10-21T09:30:01' } });
 
-    expect(view.fixture.componentInstance.fechaHoraEntradaField()).toBe('2026-10-21T09:30');
+    expect(view.fixture.componentInstance.fechaHoraEntradaField()).toBe('2026-10-21T09:30:01');
   });
 
   it('allows editing the exit date and time', async () => {
@@ -72,11 +74,12 @@ describe('MunitionAcondicionamientoTabComponent', () => {
     const input = screen.getByLabelText('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.FECHA_HORA_SALIDA_LABEL');
 
     expect(input).toHaveAttribute('type', 'datetime-local');
+    expect(input).toHaveAttribute('step', '1');
     expect(input).not.toHaveAttribute('readonly');
 
-    fireEvent.input(input, { target: { value: '2026-10-21T10:45' } });
+    fireEvent.input(input, { target: { value: '2026-10-21T10:45:02' } });
 
-    expect(view.fixture.componentInstance.fechaHoraSalidaField()).toBe('2026-10-21T10:45');
+    expect(view.fixture.componentInstance.fechaHoraSalidaField()).toBe('2026-10-21T10:45:02');
   });
 
   it('save updates the store', async () => {

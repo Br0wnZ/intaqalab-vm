@@ -107,6 +107,9 @@ describe('JltShotData', () => {
       canEditSetup: !readOnly,
       canUpdateParticipatingEquipment: !readOnly,
       canRegisterNewShots: !readOnly,
+      canBrowseShots: true,
+      canConfirmShotSelection: !readOnly,
+      canFireShot: !readOnly,
       canEditExecutedShots: !readOnly,
       isReadOnly: readOnly,
     };
@@ -215,7 +218,8 @@ describe('JltShotData', () => {
         provideHttpClientTesting(),
         { provide: WidgetStateService, useValue: mockWidgetStateService },
         { provide: ExecutionStore, useValue: mockStore },
-        { provide: ShotJltDataService, useValue: mockExecutionService }, provideTranslateService(),
+        { provide: ShotJltDataService, useValue: mockExecutionService },
+        provideTranslateService(),
       ],
     });
 

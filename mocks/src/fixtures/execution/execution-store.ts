@@ -1250,11 +1250,7 @@ export interface ShotManometerPressures {
 }
 
 export interface ShotManometerPressuresResponse {
-  calibryCalculation?: {
-    status: 'NO_DATA' | 'PENDING' | 'CALCULATING' | 'UP_TO_DATE' | 'ERROR';
-    calculatedAt?: string | null;
-    error?: { code: string; message: string } | null;
-  } | null;
+  calibryCalculation?: CalibryCalculation | null;
   manometerPressuresData?: ShotManometerPressures[] | null;
 }
 
@@ -1328,7 +1324,7 @@ export function setShotManometerPressures(
   const key = `${seriesId}|${shotId}`;
 
   const updated: ShotManometerPressuresResponse = {
-    calibryCalculation: { status: 'PENDING' },
+    calibryCalculation: { status: 'PENDING', calculatedAt: null, error: null },
     manometerPressuresData: payload.map((entry) => ({
       pressureGaugeId: entry.pressureGaugeId ?? null,
       curveId: entry.curveId ?? null,

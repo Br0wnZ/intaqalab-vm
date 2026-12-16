@@ -15,6 +15,7 @@ export function provideTestingEnvironment(): EnvironmentProviders {
     features: {
       enableTabsNavigation: true,
       enableExecution: true,
+      enableEventLog: true,
     },
     authConfig: {},
     endpoints: {

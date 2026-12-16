@@ -408,6 +408,9 @@ describe('MaoTopography', () => {
         },
       ],
     });
+    patchState(unprotected(store), { fireTrial: inProgressTrialForm });
+    fixture.detectChanges();
+    expect(fixture.componentInstance['isTrialReadOnly']()).toBe(false);
 
     await fixture.componentInstance.openMassConfig();
 

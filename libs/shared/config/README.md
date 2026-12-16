@@ -35,6 +35,13 @@ TestBed.configureTestingModule({
 
 ## 📦 API Principal
 
+### Feature flags por entorno
+
+`FeatureFlagService.eventLogEnabled()` lee `features.enableEventLog`, igual que
+`executionEnabled()` lee `features.enableExecution`. Ambos flags estan activados
+por defecto y desactivados en PRE. `enableEventLog` controla la visibilidad del
+menu y el acceso directo a `/event-log`, manteniendo las restricciones por rol.
+
 | Función                     | Uso                            | Cuándo Usar                                |
 | --------------------------- | ------------------------------ | ------------------------------------------ |
 | `injectApiUrl(path)`        | Construir URLs de API          | ⭐ **90% de casos** - Servicios de datos   |
@@ -63,9 +70,7 @@ export class TrialsService {
 ### Componente Reactivo
 
 ```typescript
-@Component({
-  /* ... */
-})
+@Component({/* ... */})
 export class ConfigComponent {
   readonly config = configSignal();
   readonly apiUrl = computed(() => this.config().apiUrl);

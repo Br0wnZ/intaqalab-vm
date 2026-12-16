@@ -6,7 +6,9 @@ import { MatSelectHarness } from '@angular/material/select/testing';
 import { provideTestingEnvironment } from '@intaqalab/config';
 import { AuthService, Role } from '@intaqalab/core';
 import { PlanningMeasuresService } from '@intaqalab/data-access-planning';
-import { MeasureUnitEnum } from '@intaqalab/models';
+import { MeasureUnitEnum, type TrialCreateModifyForm, TrialStatus } from '@intaqalab/models';
+import { patchState } from '@ngrx/signals';
+import { unprotected } from '@ngrx/signals/testing';
 import { provideTranslateService } from '@ngx-translate/core';
 import { render, screen, waitFor } from '@testing-library/angular';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,6 +18,23 @@ import { ExecutionStateService } from '../../../data-access';
 import { WidgetId } from '../../models/widget-id.enum';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { SeguimientoWidget } from './seguimiento';
+
+const inProgressTrialForm: TrialCreateModifyForm = {
+  code: 'TRIAL-1',
+  hasAssociatedTrial: false,
+  hasLinkedTrial: false,
+  associatedTrial: '',
+  associatedTrialView: '',
+  linkedTrial: '',
+  linkedTrialView: '',
+  description: '',
+  type: '',
+  client: '',
+  clientReference: '',
+  requestedDate: '',
+  observations: '',
+  status: TrialStatus.IN_PROGRESS,
+};
 
 describe('SeguimientoWidget', () => {
   const renderWidget = async (widgetId = 'test-seguimiento', roles: Role[] = [Role.INTAQALAB_ADMIN]) => {
@@ -391,6 +410,7 @@ describe('SeguimientoWidget', () => {
     const store = TestBed.inject(ExecutionStore);
     const httpTesting = TestBed.inject(HttpTestingController);
 
+    patchState(unprotected(store), { fireTrial: inProgressTrialForm });
     store.setFireTrialId('trial-abc');
     fixture.detectChanges();
     httpTesting

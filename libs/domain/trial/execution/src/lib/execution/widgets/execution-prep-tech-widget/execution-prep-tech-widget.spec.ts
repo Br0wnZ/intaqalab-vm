@@ -70,7 +70,9 @@ function createMockStore(overrides?: {
   profilesReadiness?: ReturnType<typeof createMockProfilesReadiness> | null;
   planningSeries?: ReturnType<typeof createMockPlanningSeries> | null;
   isLoadingReadiness?: boolean;
+  isReadOnly?: boolean;
 }) {
+  const isReadOnly = overrides?.isReadOnly ?? false;
   return {
     profilesReadiness: signal(overrides?.profilesReadiness ?? createMockProfilesReadiness()),
     planningSeries: signal(overrides?.planningSeries ?? null),
@@ -81,11 +83,14 @@ function createMockStore(overrides?: {
     isExecutionStarted: signal(false),
     isTrialReadOnly: vi.fn().mockReturnValue(false),
     executionCapabilities: vi.fn().mockReturnValue({
-      canEditSetup: true,
+      canEditSetup: !isReadOnly,
       canUpdateParticipatingEquipment: false,
       canRegisterNewShots: false,
+      canBrowseShots: false,
+      canConfirmShotSelection: false,
+      canFireShot: false,
       canEditExecutedShots: false,
-      isReadOnly: false,
+      isReadOnly,
     }),
     saveProfileReadiness: vi.fn().mockResolvedValue({ updatedSeries: [], failures: [] }),
   };
@@ -361,6 +366,18 @@ describe('ExecutionPrepTechWidgetComponent', () => {
   });
 
   describe('saveForm', () => {
+    it('does not update or save readiness when setup editing is not allowed', async () => {
+      const { view, mockStore } = await runSetup({ storeOverrides: { isReadOnly: true } });
+      const component = view.fixture.componentInstance;
+      const originalReadiness = component.seriesReadiness();
+
+      component.toggleSerie(0, !originalReadiness[0]?.ready);
+      await component.saveForm();
+
+      expect(component.seriesReadiness()).toEqual(originalReadiness);
+      expect(mockStore.saveProfileReadiness).not.toHaveBeenCalled();
+    });
+
     it('should call store.saveProfileReadiness with the current series state', async () => {
       const { view, loader, mockStore } = await runSetup();
       const component = view.fixture.componentInstance;

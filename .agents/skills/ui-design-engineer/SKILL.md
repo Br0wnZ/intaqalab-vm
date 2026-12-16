@@ -1,7 +1,7 @@
 ---
 name: ui-design-engineer
-version: 1.1.2
-last-updated: 2026-11-18
+version: 1.1.5
+last-updated: 2026-12-15
 description: Pixel-perfect UI Specialist for Intaqalab. Use when building visual components, layouts, and Execution Grid widgets following the Design System, inline TailwindCSS, Angular Material, and Accessibility (a11y) standards.
 argument-hint: "E.g. 'Create the munitions listing screen', 'Generate the card component', or 'Create a new widget for the execution grid'."
 user-invocable: true
@@ -89,6 +89,8 @@ When building a widget for the **Trial Execution Grid**, follow these architectu
 3. **Automatic Registration & Lifecycle:** `BaseFormWidgetComponent` automatically registers and unregisters instances with `WidgetStateService`. This allows the parent shell (`execution.ts`) to execute `WidgetStateService.saveAllDirtyForms()`, triggering `saveForm()` across all dirty widget instances concurrently (`Promise.all`).
 4. **Step C**: The Signal Form initializes with the store value. Implement `formState`, `resetForm()`, and `saveForm()`. In `saveForm()`, update the store and trigger HTTP mutations using the dedicated domain service (e.g. `Shot<Family>Service`) from `data-access`. **NEVER inject `ExecutionService`** (ADR-025).
 5. The widget **MUST NOT contain its own save button or dirty status badge**; this is handled exclusively by the parent shell (`execution.ts`).
+
+**Execution lifecycle and permissions (mandatory):** Consult [ADR-032](../../../docs/adrs/032-trial-execution-lifecycle.md) before displaying or branching on execution status. Keep global `TrialStatus` separate from runtime state and per-shot progress. Derive editability from `resolveTrialExecutionCapabilities` plus shot-level lock helpers. `executionCapabilities().isReadOnly` overrides shot locks for every widget, regardless of shot selection; block editing and saves, but keep explicitly permitted browse selectors available. Do not infer read-only behavior or duplicate status allow-lists in UI.
 
 ### Layout & Registration
 

@@ -6,11 +6,18 @@ import { provideTestingEnvironment } from '@intaqalab/config';
 import { AuthService, Role } from '@intaqalab/core';
 import { PlanningMunitionsService } from '@intaqalab/data-access-planning';
 import { QualificationTypeEnum } from '@intaqalab/models';
+import { patchState } from '@ngrx/signals';
+import { unprotected } from '@ngrx/signals/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EquipmentSelectionService } from '../../data-access';
 import { EquipmentPlanningService } from '../../services/equipment-planning.service';
-import { EquipmentMagnitudeTagEnum, type EquipmentSelectorDialogData, EquipmentTypeEnum } from '../models';
+import {
+  EquipmentMagnitudeTagEnum,
+  type EquipmentMeasurementGroup,
+  type EquipmentSelectorDialogData,
+  EquipmentTypeEnum,
+} from '../models';
 import { EquipmentSelectorStore } from './equipment-selector.store';
 
 describe('EquipmentSelectorStore', () => {
@@ -110,7 +117,7 @@ describe('EquipmentSelectorStore', () => {
     }),
     equipmentSelectorResource: {
       status: signal<'resolved'>('resolved').asReadonly(),
-      value: () => [],
+      value: vi.fn((): EquipmentMeasurementGroup[] => []),
       hasValue: () => true,
       isLoading: () => false,
       error: () => null,
@@ -236,7 +243,7 @@ describe('EquipmentSelectorStore', () => {
     if (!fifthRow || !sixthRow) throw new Error('Unassigned weight rows missing');
     store.setRowSeries(fifthRow.rowId, ['s1']);
     store.setRowDisparos(fifthRow.rowId, ['d1']);
-    expect(store.isFieldOptionDisabled(fifthRow.rowId, 'balanza', 'balance-1')).toBe(false);
+    expect(store.isFieldOptionDisabled(fifthRow.rowId, 'balanza', 'balance-1')).toBe(true);
     expect(store.isFieldOptionDisabled(fifthRow.rowId, 'balanza', 'balance-5')).toBe(true);
     store.setFieldValue(fifthRow.rowId, 'balanza', 'balance-5');
     expect(store.activeTagRows()[4]?.fieldValues['balanza']).toBeUndefined();
@@ -244,6 +251,98 @@ describe('EquipmentSelectorStore', () => {
     store.setFieldValue(sixthRow.rowId, 'balanza', 'balance-5');
     store.handleSeriesSelection(sixthRow.rowId, ['s1']);
     expect(store.activeTagRows()[5]?.disparos).toEqual([]);
+  });
+
+  it.each([
+    [EquipmentMagnitudeTagEnum.SONIDO, 'sonometro'],
+    [EquipmentMagnitudeTagEnum.PRESION_MANOMETROS, 'crusher'],
+    [EquipmentMagnitudeTagEnum.PRESION_MANOMETROS, 'palpador'],
+    [EquipmentMagnitudeTagEnum.PRESION_PIEZOELECTRICOS, 'registrador'],
+    [EquipmentMagnitudeTagEnum.PESOS, 'balanza'],
+  ] as const)('reserves %s equipment %s in either selection order', (selectedTagId, key) => {
+    patchState(unprotected(store), { selectedTagId, serieDisparoMap: { s1: ['d1', 'd2'] } });
+    store.addRow();
+    const [first, second] = store.activeTagRows();
+    if (!first || !second) throw new Error('Expected two rows');
+    for (const row of [first, second]) {
+      store.setRowSeries(row.rowId, ['s1']);
+      store.setRowDisparos(row.rowId, ['d1']);
+    }
+    store.setFieldValue(first.rowId, key, '42');
+    expect(store.isFieldOptionDisabled(second.rowId, key, '42')).toBe(true);
+    store.setFieldValue(second.rowId, key, '42');
+    expect(store.activeTagRows()[1]?.fieldValues[key]).toBeUndefined();
+    store.setRowDisparos(second.rowId, ['d2']);
+    store.setFieldValue(second.rowId, key, '42');
+    store.setRowDisparos(second.rowId, ['d1', 'd2']);
+    expect(store.activeTagRows()[1]?.disparos).toEqual(['d2']);
+  });
+
+  it('shares recorder and channel reservations across video tags even with identical row IDs', () => {
+    const av = EquipmentMagnitudeTagEnum.VIDEO_AV;
+    const conventional = EquipmentMagnitudeTagEnum.VIDEO_C;
+    const row = {
+      rowId: 'row-0',
+      series: ['s1'],
+      disparos: ['d1'],
+      fieldValues: { grabador: '7', canal: '1', magnitud: 'm' },
+    };
+    const table = { pageIndex: 0, nextId: 1, rows: [row] };
+    patchState(unprotected(store), {
+      selectedTagId: conventional,
+      isInitialized: true,
+      serieDisparoMap: { s1: ['d1', 'd2'] },
+      tagStates: {
+        [av]: table,
+        [conventional]: { ...table, rows: [{ ...row, fieldValues: { grabador: '8', canal: '1' } }] },
+      },
+    });
+    expect(store.canSave()).toBe(false);
+    expect(store.getItemsByCategory('canal')).toHaveLength(32);
+    expect(store.isFieldOptionDisabled(row.rowId, 'grabador', '7')).toBe(true);
+    expect(store.isFieldOptionDisabled(row.rowId, 'magnitud', 'm')).toBe(false);
+    store.setFieldValue(row.rowId, 'canal', '2');
+    expect(store.canSave()).toBe(true);
+    expect(store.isFieldOptionDisabled(row.rowId, 'canal', '01')).toBe(true);
+    store.setRowDisparos(row.rowId, ['d2']);
+    store.setFieldValue(row.rowId, 'canal', '1');
+    expect(store.isShotOptionDisabled(row.rowId, 'd1')).toBe(true);
+    expect(store.isShotOptionDisabled(row.rowId, 'd2')).toBe(false);
+  });
+
+  it('allows separate shots for the same equipment despite untouched duplicate assignments in another tag', async () => {
+    mockExecutionService.equipmentSelectorResource.value.mockReturnValueOnce(
+      [EquipmentMagnitudeTagEnum.VIDEO_AV, EquipmentMagnitudeTagEnum.VIDEO_C].map((measurementGroup, index) => ({
+        measurementGroup,
+        selections: [
+          {
+            equipmentItemId: index + 1,
+            categoryId: EquipmentTypeEnum.RECORDER,
+            channel: 1,
+            seriesIds: ['s1'],
+            shotIds: ['d1'],
+          },
+        ],
+      })),
+    );
+    store.init(sampleData);
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(store.isInitialized()).toBe(true);
+    });
+    expect(store.currentEquipments()).toHaveLength(2);
+    patchState(unprotected(store), { selectedTagId: EquipmentMagnitudeTagEnum.TRAYECTOGRAFIA });
+    store.addRow();
+    const [first, second] = store.activeTagRows();
+    if (!first || !second) throw new Error('Expected two rows');
+    for (const row of [first, second]) {
+      store.setFieldValue(row.rowId, 'radar_trayectografia', '42');
+      store.setRowSeries(row.rowId, ['s1', 's2']);
+    }
+    store.setRowDisparos(first.rowId, ['d2']);
+    store.setRowDisparos(second.rowId, ['d1']);
+    expect(store.isShotOptionDisabled(second.rowId, 'd2')).toBe(true);
+    expect(store.canSave()).toBe(true);
   });
 
   it('manages rows addition, update and removal', () => {

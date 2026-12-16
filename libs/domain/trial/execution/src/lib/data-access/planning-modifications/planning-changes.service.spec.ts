@@ -37,7 +37,7 @@ const EXPECTED_CHANGES_URL = `${PLANNING_API_BASE}/fire-trials/${FIRE_TRIAL_ID}/
 const testEnvironment: AppEnvironment = {
   production: false,
   apiUrl: `http://localhost:4200/api/centers/${API_CENTER_ID}`,
-  features: { enableTabsNavigation: true, enableExecution: true },
+  features: { enableTabsNavigation: true, enableExecution: true, enableEventLog: true },
   authConfig: {},
   endpoints: {
     linesOfShot: 'lines-of-shoot',

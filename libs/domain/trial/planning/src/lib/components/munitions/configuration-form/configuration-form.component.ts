@@ -65,9 +65,8 @@ import { ConditioningFieldsComponent } from '../conditioning-fields/conditioning
               clearable
               data-testid="munition-type-select"
               [id]="'munitionType-' + configIndex()"
-              [value]="selectedMunitionTypeId()"
+              [formField]="munitionTypeForm"
               [placeholder]="'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.MUNITION_TYPE_PLACEHOLDER' | translate"
-              [disabled]="readonly()"
               (selectionChange)="onMunitionTypeChange($event.value)"
             >
               @for (type of munitionTypes(); track type.id) {
@@ -75,6 +74,13 @@ import { ConditioningFieldsComponent } from '../conditioning-fields/conditioning
               }
             </mat-select>
           </mat-form-field>
+          @if (munitionTypeForm().touched()) {
+            @for (error of munitionTypeForm().errors(); track error.kind) {
+              <div role="alert" class="mt-1 break-words text-xs leading-4 text-client-error">
+                {{ error.message | translate }}
+              </div>
+            }
+          }
         </div>
 
         <!-- Denominación -->
@@ -115,6 +121,13 @@ import { ConditioningFieldsComponent } from '../conditioning-fields/conditioning
               }
             </mat-select>
           </mat-form-field>
+          @if (configForm.denomination().touched()) {
+            @for (error of configForm.denomination().errors(); track error.kind) {
+              <div role="alert" class="mt-1 break-words text-xs leading-4 text-client-error">
+                {{ error.message | translate }}
+              </div>
+            }
+          }
         </div>
 
         <!-- Lote (batch) -->
@@ -144,10 +157,8 @@ import { ConditioningFieldsComponent } from '../conditioning-fields/conditioning
               multiple
               data-testid="assigned-shots-select"
               [id]="'assignedShotIds-' + configIndex()"
-              [value]="formModel().assignedShotIds ?? []"
+              [formField]="configForm.assignedShotIds"
               [placeholder]="'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.ASSOCIATED_SHOTS' | translate"
-              [disabled]="readonly()"
-              (selectionChange)="onAssignedShotsSelectChange($event.value)"
             >
               <div class="px-3 py-2 border-b border-gray-200">
                 <mat-checkbox
@@ -169,6 +180,13 @@ import { ConditioningFieldsComponent } from '../conditioning-fields/conditioning
               }
             </mat-select>
           </mat-form-field>
+          @if (configForm.assignedShotIds().touched()) {
+            @for (error of configForm.assignedShotIds().errors(); track error.kind) {
+              <div role="alert" class="mt-1 break-words text-xs leading-4 text-client-error">
+                {{ error.message | translate }}
+              </div>
+            }
+          }
         </div>
 
         <!-- Nº máx. fallos permitido (maxAllowedErrors) -->
@@ -203,12 +221,14 @@ import { ConditioningFieldsComponent } from '../conditioning-fields/conditioning
               [id]="'clientNumber-' + configIndex()"
               (input)="onClientNumberInput($event)"
             />
-            @if (configForm.clientNumber().touched() && configForm.clientNumber().errors()) {
-              @for (error of configForm.clientNumber().errors(); track error) {
-                <mat-error class="!text-xs mt-2">{{ error.message }}</mat-error>
-              }
-            }
           </mat-form-field>
+          @if (configForm.clientNumber().touched() && configForm.clientNumber().errors()) {
+            @for (error of configForm.clientNumber().errors(); track error) {
+              <div role="alert" class="mt-1 break-words text-xs leading-4 text-client-error">
+                {{ error.message }}
+              </div>
+            }
+          }
         </div>
       </div>
 
@@ -525,6 +545,14 @@ export class ConfigurationFormComponent {
   /** True when munition type must be selected (no component path available). */
   readonly isMunitionTypeRequired = computed(() => !this.hasValidComponents() && !this.selectedMunitionTypeId());
 
+  readonly munitionTypeForm = form(this.selectedMunitionTypeId, (f) => {
+    disabled(f, () => this.readonly());
+    required(f, {
+      when: () => !this.hasValidComponents(),
+      message: 'TRIAL_PLANNING.MUNITIONS.CONFIGURATION_FORM.VALIDATION.MUNITION_TYPE_REQUIRED',
+    });
+  });
+
   constructor() {
     effect(() => {
       const config = this.config();
@@ -543,6 +571,13 @@ export class ConfigurationFormComponent {
 
   readonly configForm = form(this.formModel, (f) => {
     required(f.batch);
+    validate(f.assignedShotIds, ({ value }) => {
+      const shots = value();
+      return !shots || shots.length === 0
+        ? { kind: 'required-shots', message: 'TRIAL_PLANNING.MUNITIONS.VALIDATION.ASSIGNED_SHOTS_REQUIRED' }
+        : undefined;
+    });
+    disabled(f.assignedShotIds, () => this.readonly());
     disabled(f.batch, () => this.readonly());
     disabled(f.maxAllowedErrors, () => this.readonly());
     disabled(f.clientNumber, () => this.readonly());
@@ -665,16 +700,6 @@ export class ConfigurationFormComponent {
       return;
     }
     const ids = checked ? this.eligibleShots().map((s) => s.id) : [];
-    this.formModel.update((current) => ({
-      ...current,
-      assignedShotIds: ids,
-    }));
-  }
-
-  onAssignedShotsSelectChange(ids: string[]): void {
-    if (this.readonly()) {
-      return;
-    }
     this.formModel.update((current) => ({
       ...current,
       assignedShotIds: ids,

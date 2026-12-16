@@ -14,6 +14,7 @@ import {
 import { resolveLazyModule } from './lazy-utils';
 
 const canMatchExecutionEnabled: CanMatchFn = () => inject(FeatureFlagService).executionEnabled();
+const canMatchEventLogEnabled: CanMatchFn = () => inject(FeatureFlagService).eventLogEnabled();
 
 export const appRoutes: Route[] = [
   {
@@ -83,7 +84,7 @@ export const appRoutes: Route[] = [
       breadcrumb: 'BREADCRUMB.EVENT_LOG',
       roles: [...MENU_EVENT_LOG_ROLES],
     },
-    canMatch: [canMatchRole],
+    canMatch: [canMatchRole, canMatchEventLogEnabled],
   },
   {
     // Ejecución: todos los roles incluido Viewer

@@ -14,6 +14,9 @@ describe('resolveTrialExecutionCapabilities', () => {
         canEditSetup: true,
         canUpdateParticipatingEquipment: false,
         canRegisterNewShots: false,
+        canBrowseShots: true,
+        canConfirmShotSelection: true,
+        canFireShot: false,
         canEditExecutedShots: false,
         isReadOnly: false,
       },
@@ -25,6 +28,9 @@ describe('resolveTrialExecutionCapabilities', () => {
         canEditSetup: true,
         canUpdateParticipatingEquipment: false,
         canRegisterNewShots: false,
+        canBrowseShots: false,
+        canConfirmShotSelection: false,
+        canFireShot: false,
         canEditExecutedShots: false,
         isReadOnly: false,
       },
@@ -33,11 +39,14 @@ describe('resolveTrialExecutionCapabilities', () => {
       TrialStatus.UNDER_REVIEW,
       idle,
       {
-        canEditSetup: true,
+        canEditSetup: false,
         canUpdateParticipatingEquipment: false,
         canRegisterNewShots: false,
+        canBrowseShots: true,
+        canConfirmShotSelection: false,
+        canFireShot: false,
         canEditExecutedShots: false,
-        isReadOnly: false,
+        isReadOnly: true,
       },
     ],
     [
@@ -47,6 +56,9 @@ describe('resolveTrialExecutionCapabilities', () => {
         canEditSetup: true,
         canUpdateParticipatingEquipment: true,
         canRegisterNewShots: true,
+        canBrowseShots: true,
+        canConfirmShotSelection: true,
+        canFireShot: true,
         canEditExecutedShots: true,
         isReadOnly: false,
       },
@@ -58,6 +70,9 @@ describe('resolveTrialExecutionCapabilities', () => {
         canEditSetup: false,
         canUpdateParticipatingEquipment: false,
         canRegisterNewShots: false,
+        canBrowseShots: false,
+        canConfirmShotSelection: false,
+        canFireShot: false,
         canEditExecutedShots: true,
         isReadOnly: false,
       },
@@ -69,8 +84,11 @@ describe('resolveTrialExecutionCapabilities', () => {
         canEditSetup: false,
         canUpdateParticipatingEquipment: false,
         canRegisterNewShots: false,
-        canEditExecutedShots: true,
-        isReadOnly: false,
+        canBrowseShots: true,
+        canConfirmShotSelection: false,
+        canFireShot: false,
+        canEditExecutedShots: false,
+        isReadOnly: true,
       },
     ],
     [
@@ -80,6 +98,9 @@ describe('resolveTrialExecutionCapabilities', () => {
         canEditSetup: false,
         canUpdateParticipatingEquipment: false,
         canRegisterNewShots: false,
+        canBrowseShots: false,
+        canConfirmShotSelection: false,
+        canFireShot: false,
         canEditExecutedShots: true,
         isReadOnly: false,
       },
@@ -91,6 +112,9 @@ describe('resolveTrialExecutionCapabilities', () => {
         canEditSetup: false,
         canUpdateParticipatingEquipment: false,
         canRegisterNewShots: false,
+        canBrowseShots: false,
+        canConfirmShotSelection: false,
+        canFireShot: false,
         canEditExecutedShots: false,
         isReadOnly: true,
       },
@@ -102,6 +126,9 @@ describe('resolveTrialExecutionCapabilities', () => {
         canEditSetup: false,
         canUpdateParticipatingEquipment: false,
         canRegisterNewShots: false,
+        canBrowseShots: false,
+        canConfirmShotSelection: false,
+        canFireShot: false,
         canEditExecutedShots: false,
         isReadOnly: true,
       },
@@ -113,6 +140,9 @@ describe('resolveTrialExecutionCapabilities', () => {
         canEditSetup: false,
         canUpdateParticipatingEquipment: false,
         canRegisterNewShots: false,
+        canBrowseShots: true,
+        canConfirmShotSelection: false,
+        canFireShot: false,
         canEditExecutedShots: false,
         isReadOnly: true,
       },
@@ -125,6 +155,9 @@ describe('resolveTrialExecutionCapabilities', () => {
     const capabilities = resolveTrialExecutionCapabilities(TrialStatus.STARTED, active);
 
     expect(capabilities.canRegisterNewShots).toBe(true);
+    expect(capabilities.canBrowseShots).toBe(false);
+    expect(capabilities.canConfirmShotSelection).toBe(false);
+    expect(capabilities.canFireShot).toBe(false);
     expect(capabilities.canEditExecutedShots).toBe(true);
     expect(capabilities.canEditSetup).toBe(false);
   });
@@ -133,6 +166,7 @@ describe('resolveTrialExecutionCapabilities', () => {
     const capabilities = resolveTrialExecutionCapabilities(TrialStatus.STARTED, idle);
 
     expect(capabilities.canRegisterNewShots).toBe(false);
+    expect(capabilities.canFireShot).toBe(false);
     expect(capabilities.canEditExecutedShots).toBe(true);
     expect(capabilities.isReadOnly).toBe(false);
   });

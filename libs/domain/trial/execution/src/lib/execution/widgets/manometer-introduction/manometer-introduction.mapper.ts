@@ -219,6 +219,37 @@ export function parseEquipmentId(value: string | null): number | null {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
+export function buildManometerEquipmentValue(
+  manometro: string | null,
+  crusher: string | null,
+  micrometroPalpador: string | null,
+): string | null {
+  return manometro ? JSON.stringify([manometro, crusher, micrometroPalpador]) : null;
+}
+
+export function splitManometerEquipmentValue(value: string | null): {
+  manometro: string | null;
+  crusher: string | null;
+  micrometroPalpador: string | null;
+} {
+  const emptySelection = { manometro: null, crusher: null, micrometroPalpador: null };
+  if (!value) return emptySelection;
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed) || parsed.length !== 3) return emptySelection;
+    const [manometro, crusher, micrometroPalpador] = parsed;
+    if (typeof manometro !== 'string') return emptySelection;
+    return {
+      manometro,
+      crusher: typeof crusher === 'string' ? crusher : null,
+      micrometroPalpador: typeof micrometroPalpador === 'string' ? micrometroPalpador : null,
+    };
+  } catch {
+    return emptySelection;
+  }
+}
+
 const DISTANCE_TO_METERS: Record<DistanceUnitEnum, number> = {
   [DistanceUnitEnum.UM]: 1e-6,
   [DistanceUnitEnum.MM]: 1e-3,

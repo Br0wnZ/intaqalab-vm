@@ -5,8 +5,8 @@ import { ExecutionStore } from '../../+state/execution.store';
 /**
  * 🔒 ReadonlyContentDirective
  *
- * Marca un área de contenido como no editable cuando la prueba o el disparo
- * se encuentra en un estado de solo lectura (Ejecutada, Finalizando, Cerrada o Cancelada).
+ * Marca área de contenido como no editable cuando la política global del trial
+ * o el lock del disparo seleccionado la dejan en solo lectura.
  *
  * ## Uso
  * Aplica el atributo `intaReadonlyContent` al div contenedor de los campos de
@@ -48,8 +48,10 @@ export class ReadonlyContentDirective {
    */
   readonly #store = inject(ExecutionStore, { skipSelf: true, optional: true });
 
-  /** `true` si el input explícito es true, o si falta el input y la política de la prueba es de solo lectura. */
+  /** El read-only global de la política prevalece sobre overrides locales, incluido `false`. */
   protected readonly isReadOnly = computed(() => {
+    if (this.#store?.isTrialReadOnly?.()) return true;
+
     const inputVal = this.readonlyInput();
     if (typeof inputVal === 'boolean') {
       return inputVal;
@@ -60,6 +62,6 @@ export class ReadonlyContentDirective {
     if (inputVal === 'false') {
       return false;
     }
-    return this.#store?.isTrialReadOnly() ?? false;
+    return this.#store?.isTrialReadOnly?.() ?? false;
   });
 }
