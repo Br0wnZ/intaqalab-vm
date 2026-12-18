@@ -16,6 +16,7 @@ import type { JltStatus } from '../../../+state/execution.store';
 import { ExecutionStore } from '../../../+state/execution.store';
 import { EquipmentPlanningService } from '../../../services/equipment-planning.service';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
+import { EquipmentMagnitudeTagEnum } from '../../models/equipment.models';
 import type { WidgetFormState } from '../../models/execution-grid.models';
 import { WidgetStateService } from '../../services/widget-state.service';
 import { collectPlannedMeasureIds, resolvePlannedEquipmentTags } from '../../utils/equipment-planning.utils';
@@ -23,6 +24,8 @@ import { injectWidgets } from '../../utils/inject-widgets';
 import { resolveWidgetsByMeasurements } from '../../utils/widget-measures-filter';
 import { BaseFormWidgetComponent } from '../base-widget.component';
 import { mapPlanningSeriesToOptions } from '../utils/selection-options';
+
+const JLT_PIEZOELECTRIC_PRESSURE_MEASURE_CODE = 'PE-CET-01.02';
 
 /**
  * 🛡️ Widget "Preparación ejecución – JLT" (W3)
@@ -336,12 +339,21 @@ export class ExecutionPrepJltWidgetComponent extends BaseFormWidgetComponent {
 
     const plannedMeasureIds = collectPlannedMeasureIds({ series: [plannedSerie] });
     const plannedTags = new Set(resolvePlannedEquipmentTags(plannedMeasureIds, this.#equipmentPlanning.catalog()));
-    return new Set(
+    const hasPlannedPiezoPressureMeasure = Object.values(plannedSerie.measures)
+      .flat()
+      .some((measure) => measure.magnitudeCode === JLT_PIEZOELECTRIC_PRESSURE_MEASURE_CODE);
+    const plannedProfiles = new Set(
       resolveWidgetsByMeasurements(
         injectWidgets().filter((widget) => widget.techProfile !== undefined),
         plannedTags,
       ).flatMap((widget) => (widget.techProfile ? [widget.techProfile] : [])),
     );
+
+    if (!hasPlannedPiezoPressureMeasure || !plannedTags.has(EquipmentMagnitudeTagEnum.PRESION_PIEZOELECTRICOS)) {
+      plannedProfiles.delete('presiones');
+    }
+
+    return plannedProfiles;
   });
 
   readonly techUnits = computed(() =>

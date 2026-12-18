@@ -106,4 +106,24 @@ describe('Shot munition mock', () => {
     ]);
     expect(getShotMunition(trialId, seriesId, shotId)).toEqual(saved);
   });
+
+  it('returns Calibry state and preserves Planning temperature ownership in shot responses', () => {
+    const trialId = 'munition-calibry-trial';
+    const seriesId = '3fa85f64-5717-4562-b3fc-2c963f66afa2';
+    const shotId = '3fa85f64-5717-4562-b3fc-2c963f66bfa3';
+    const initial = getShotMunition(trialId, seriesId, shotId);
+    const component = initial.munitionData.find((item) => item.componentId === '48b93b36-07ba-4cb7-b562-085a40d668e1');
+    if (!component) throw new Error('Expected planned main munition in execution fixture');
+
+    expect(initial.calibryCalculation).toBeDefined();
+    expect(component.conditioningData?.temperatureReadOnly).toBe(true);
+
+    const saved = setShotMunition(trialId, seriesId, shotId, {
+      components: [{ componentId: component.componentId, conditioningData: { climaticChamberId: 21045 } }],
+    });
+
+    expect(saved.calibryCalculation).toBeDefined();
+    expect(saved.munitionData[0]?.conditioningData?.temperature).toBe(component.conditioningData?.temperature);
+    expect(saved.munitionData[0]?.conditioningData?.temperatureReadOnly).toBe(true);
+  });
 });

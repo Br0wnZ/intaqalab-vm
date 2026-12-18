@@ -22,6 +22,7 @@ function toComponentOption(
 ): ShotMunitionComponentOption {
   return {
     value: comp.componentTypeId,
+    componentId: source === 'COMPONENT' ? comp.id : configId,
     label: comp.label,
     category: comp.category,
     rawCategory: comp.rawCategory,

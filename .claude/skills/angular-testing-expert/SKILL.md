@@ -1,7 +1,7 @@
 ---
 name: angular-testing-expert
-version: 1.1.5
-last-updated: 2026-12-03
+version: 1.1.6
+last-updated: 2026-12-16
 description: Expert QA guide for Angular 22+, Vitest and Angular Testing Library. Use for behavior-driven tests, signals, Material harnesses and decimal precision regressions across multilingual inputs, display, unit conversion and backend payloads.
 user-invocable: true
 ---
@@ -80,6 +80,10 @@ afterEach(() => {
 - **Root Vitest Config:** El registro de proyectos se mantiene centralizado en `vitest.config.ts` (array `projects`). `vitest.workspace.ts` está descontinuado e ignorado en Vitest 4+.
 - **OXC Runtime Helpers (`@oxc-project/runtime`):** Requerido en root `devDependencies` para resolver helpers emitidos durante la transpilación OXC de `@analogjs/vite-plugin-angular` / Vite 8 / Vitest 5 (ver Issue #21 en [known-issues.md](references/known-issues.md)).
 - **Concurrencia en ejecución masiva:** Para suites completas en local o agentes, usa `--parallel=1` (`CI=true npx nx run-many --target=test --all --parallel=1 --output-style=static`) para evitar timeouts por contención de CPU en JSDOM y bloqueos de TUI interactiva.
+
+## 🧪 Recipe: attribute directives driven by signal inputs
+
+- Host component with a `signal` bound to the directive input; change it, call `fixture.detectChanges()`, assert attributes (`toHaveAttribute`). No `fakeAsync`. Example: `calibry-status-field.directive.spec.ts`.
 
 ## 📋 Workflow: "Dame los tests de {{ componente }}"
 

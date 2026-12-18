@@ -23,6 +23,7 @@ const initialState: SeguimientoSlice = {
     CET_SEG_VEL: { fireTrialId: null, isRecalculating: false, calculation: null, error: null },
     CET_MAO: { fireTrialId: null, isRecalculating: false, calculation: null, error: null },
     CET_PRES_MAN: { fireTrialId: null, isRecalculating: false, calculation: null, error: null },
+    CET_ACON_MUNI: { fireTrialId: null, isRecalculating: false, calculation: null, error: null },
   },
   maoCalibryRevision: 0,
   seguimiento: {

@@ -515,6 +515,70 @@ describe('ExecutionPrepJltWidgetComponent', () => {
     expect(fixture.componentInstance.isAllReady()).toBe(true);
   });
 
+  it('shows pressure readiness only for planned PE-CET-01.02 piezo measures', async () => {
+    const { fixture } = await renderWidget();
+    fixture.detectChanges();
+
+    expect(screen.queryByText('TRIAL_EXECUTION.WIDGETS.EXEC_PREP_TECH.PROFILES.PRESIONES')).not.toBeInTheDocument();
+
+    const setPlannedPressureCode = (magnitudeCode: string): void => {
+      mockPlanningMeasures.set({
+        series: initialMeasures.series.map((serie) =>
+          serie.seriesId === 'serie-1'
+            ? {
+                ...serie,
+                measures: {
+                  ...serie.measures,
+                  ballisticsMeasures: [{ id: 'measure-pressure', name: 'Maximum pressure', magnitudeCode }],
+                },
+              }
+            : serie,
+        ),
+      });
+    };
+
+    setPlannedPressureCode('BAL_PRESSURE');
+    mockMeasureCatalog.set([
+      {
+        id: 'measure-pressure',
+        magnitudeCode: 'BAL_PRESSURE',
+        magnitudeLabel: 'Maximum pressure',
+        qualificationType: QualificationTypeEnum.QUANTITATIVE,
+        measurements: [MeasurementTag.PRESION_PIEZOELECTRICOS],
+      },
+    ]);
+    fixture.detectChanges();
+
+    expect(screen.queryByText('TRIAL_EXECUTION.WIDGETS.EXEC_PREP_TECH.PROFILES.PRESIONES')).not.toBeInTheDocument();
+
+    setPlannedPressureCode('PE-CET-01.02');
+    mockMeasureCatalog.set([
+      {
+        id: 'measure-pressure',
+        magnitudeCode: 'PE-CET-01.02',
+        magnitudeLabel: 'Maximum pressure',
+        qualificationType: QualificationTypeEnum.QUANTITATIVE,
+        measurements: [MeasurementTag.PRESION_MANOMETROS],
+      },
+    ]);
+    fixture.detectChanges();
+
+    expect(screen.queryByText('TRIAL_EXECUTION.WIDGETS.EXEC_PREP_TECH.PROFILES.PRESIONES')).not.toBeInTheDocument();
+
+    mockMeasureCatalog.set([
+      {
+        id: 'measure-pressure',
+        magnitudeCode: 'PE-CET-01.02',
+        magnitudeLabel: 'Maximum pressure',
+        qualificationType: QualificationTypeEnum.QUANTITATIVE,
+        measurements: [MeasurementTag.PRESION_PIEZOELECTRICOS],
+      },
+    ]);
+    fixture.detectChanges();
+
+    expect(screen.getByText('TRIAL_EXECUTION.WIDGETS.EXEC_PREP_TECH.PROFILES.PRESIONES')).toBeInTheDocument();
+  });
+
   it('keeps firing disabled until planning measures are loaded', async () => {
     mockPlanningMeasures.set(undefined);
     const { fixture } = await renderWidget();

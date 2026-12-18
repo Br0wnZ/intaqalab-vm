@@ -1,12 +1,20 @@
 ---
 name: view-state-pattern
-version: 1.1.0
-last-updated: 2026-11-13
+version: 1.1.1
+last-updated: 2026-12-18
 description: Standardizes the 3-State View Pattern (Loading with ui-skeleton, Error with i18n, Success with real components). Automatically scans attached UI images or component templates to generate pixel-perfect skeletons with zero extra prompt required. USE WHEN creating or modifying any feature view, shell component, dialog, or page that loads remote data, or when converting UI mockups/components into skeleton states.
 user-invocable: true
 ---
 
 # 🖼️ Patrón Obligatorio de 3 Estados de Vista & Auto-Generación de Skeleton (View State Pattern)
+
+## Alcance en widgets de ejecución
+
+Activa esta skill cuando una vista o región depende de datos remotos y necesite estados inicial/loading, error recuperable y contenido exitoso. Para grid widgets, combinar con `execution-domain-expert` y [guía de relevo](../../../docs/EXECUTION_WIDGETS_HANDOVER.md).
+
+- Loading/error de HTTP **no** son `TrialStatus`, `ExecutionStatus`, progreso de disparo ni estado Calibry (ADR-032/033).
+- Aplicar 3 estados a la región que depende del GET; preservar selectores, borradores y contenido no afectado cuando sea posible. En refresh parcial, preferir mantener contenido previo a reemplazar widget entero por skeleton.
+- Error incluye texto i18n y reintento solo si flujo/servicio existente permite retry seguro. No añadir petición o estado paralelo para satisfacer el patrón visual.
 
 Esta skill automatiza la estructuración del **Patrón de 3 Estados** (`Loading`, `Error`, `Success`) en componentes y pantallas de Intaqalab.
 
@@ -154,23 +162,16 @@ export class MyFeatureShellComponent {
 5. **Variante Angular 22.2 (`resource.snapshot()`) + Anti-Parpadeo en Paginación (`withPreviousValueOnLoading()`):**
    - Cuando el recurso usa `extendResource(httpResource(...), withPreviousValueOnLoading())` (`@ngrx/signals/resource`), `snapshot().status` diferencia `'loading'` (carga inicial → muestra `<ui-skeleton-table>`) de `'reloading'` (cambio de página/filtro → mantiene los datos previos visibles con un spinner/opacidad sutil):
      ```html
-     @let snap = catalogResource.snapshot();
-     @switch (snap.status) {
-       @case ('loading') {
-         <ui-skeleton-table [rows]="6" [columns]="4" animation="wave" />
-       }
-       @case ('error') {
-         <ui-error-state
-           [title]="'<FEATURE>.ERRORS.LOAD_FAILED_TITLE' | translate"
-           [message]="'<FEATURE>.ERRORS.LOAD_FAILED_DETAIL' | translate"
-         />
-       }
-       @case ('resolved')
-       @case ('reloading')
-       @case ('local') {
-         <div animate.enter="transition-opacity duration-150 opacity-100 starting:opacity-0">
-           <inta-catalog-table [items]="snap.value" [isReloading]="snap.status === 'reloading'" />
-         </div>
-       }
-     }
+     @let snap = catalogResource.snapshot(); @switch (snap.status) { @case ('loading') {
+     <ui-skeleton-table animation="wave" [rows]="6" [columns]="4" />
+     } @case ('error') {
+     <ui-error-state
+       [title]="'<FEATURE>.ERRORS.LOAD_FAILED_TITLE' | translate"
+       [message]="'<FEATURE>.ERRORS.LOAD_FAILED_DETAIL' | translate"
+     />
+     } @case ('resolved') @case ('reloading') @case ('local') {
+     <div animate.enter="transition-opacity duration-150 opacity-100 starting:opacity-0">
+       <inta-catalog-table [items]="snap.value" [isReloading]="snap.status === 'reloading'" />
+     </div>
+     } }
      ```

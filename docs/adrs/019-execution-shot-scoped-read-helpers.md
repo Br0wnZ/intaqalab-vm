@@ -22,7 +22,7 @@ Se ha implementado una capa desacoplada y fuertemente tipada de lectores defensi
 1. **Lectores defensivos sin `any` (`unknown-readers.ts`):** Funciones puras con type-guards para leer cadenas, números, listas y registros polimórficos de forma segura (`readString`, `readNumber`, `readNestedId`, `readRecord`, `readArray`).
 2. **Normalizadores y Selectores de Planificación (`planning-munition.normalizer.ts`, `shot-munition.selectors.ts`):** Normalizan los datos recibidos de `TrialsDataService.getMunitionsPlanning()` resolviendo discrepancias de nomenclatura (`seriesId`, `munitionTypeId`, `componentTypeId`, `isFuse`). Proporcionan selectores reactivos como `selectShotMunitionComponents()` y `selectPlannedMunitionForShot()`.
 3. **Integración con Almacén (`warehouse.normalizers.ts`, `warehouse-endpoints.ts`):** Adaptan los catálogos y stock físico de `/centers/{centerId}/warehouse/...`, fusionando las opciones de almacén con las opciones planificadas.
-4. **Helpers Reactivos basados en `httpResource` y Signals Angular 21:**
+4. **Helpers Reactivos basados en `httpResource` y Signals de Angular:**
    - `injectMunitionTypes()`: Carga los tipos de munición del catálogo del almacén.
    - `injectShotMunitionComponents()`: Proporciona las opciones de componentes para el disparo seleccionado.
    - `injectComponentDenominations()`: Proporciona las denominaciones válidas del almacén para el componente activo, preservando la denominación planificada.

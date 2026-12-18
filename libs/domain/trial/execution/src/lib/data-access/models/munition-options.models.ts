@@ -16,6 +16,8 @@ export interface PlannedComponentData {
 
 export interface ShotMunitionComponentOption {
   value: string; // componentTypeId (munitionTypeId)
+  /** Planning configuration ID for main munitions; planning component ID for subcomponents. */
+  componentId?: string;
   label: string;
   category: string; // 'granada' | 'espoleta' | 'polvo' | 'carga' | 'munition' | 'componente'
   rawCategory: MunitionCategoryEnum | null;

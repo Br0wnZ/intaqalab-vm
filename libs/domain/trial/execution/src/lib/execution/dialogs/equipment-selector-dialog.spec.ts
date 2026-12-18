@@ -112,6 +112,13 @@ function createMockPlanningService(
         qualificationType: QualificationTypeEnum.QUANTITATIVE,
         measurements: [EquipmentMagnitudeTagEnum.PESOS],
       },
+      {
+        id: 'conditioning',
+        magnitudeCode: 'CONDITIONING',
+        magnitudeLabel: 'Acondicionamiento',
+        qualificationType: QualificationTypeEnum.QUANTITATIVE,
+        measurements: [EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO],
+      },
     ],
     isLoading: () => false,
     error: () => failure,
@@ -324,6 +331,25 @@ describe('EquipmentSelectorDialog', () => {
     const { component, fixture } = await setup(mockData, [Role.INTAQALAB_ADMIN], createMockPlanningService(['weight']));
     const row = component.activeTagRows()[0];
     if (!row) throw new Error('Weight equipment row missing');
+    fixture.detectChanges();
+
+    const selects = screen.getAllByRole('combobox');
+    const munitionSelect = selects[1];
+    if (!munitionSelect) throw new Error('Munition selector missing');
+    expect(munitionSelect).toBeEnabled();
+    await userEvent.click(munitionSelect);
+
+    expect(screen.getByRole('option', { name: 'Munición planificada' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Componente planificado' })).toBeInTheDocument();
+  });
+
+  it('enables Acondicionamiento munition selector with planned main and component denominations', async () => {
+    const { component, fixture } = await setup(
+      mockData,
+      [Role.INTAQALAB_ADMIN],
+      createMockPlanningService(['conditioning']),
+    );
+    expect(component.selectedTagId()).toBe(EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO);
     fixture.detectChanges();
 
     const selects = screen.getAllByRole('combobox');

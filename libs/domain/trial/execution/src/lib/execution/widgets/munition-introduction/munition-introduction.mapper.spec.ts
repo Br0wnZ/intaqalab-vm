@@ -1,3 +1,4 @@
+import { TemperatureUnitEnum } from '@intaqalab/models';
 import { describe, expect, it } from 'vitest';
 
 import type { ShotMunitionResponse } from '../../models';
@@ -5,9 +6,11 @@ import {
   mapMunitionStateToRequest,
   mapPlanningSeriesToOptions,
   mapRemoteToMunitionState,
+  mapShotMunitionResponseToLocalComponentIds,
   mapShotsToDisparoOptions,
   numToField,
   parseNum,
+  resolveMunitionRequestComponentId,
   toDateTimeLocalInput,
   toUtcIsoDateTime,
 } from './munition-introduction.mapper';
@@ -124,6 +127,8 @@ describe('munition-introduction.mapper', () => {
               chamberEntryDateTime: '2026-08-27T08:00:00Z',
               chamberExitDateTime: '2026-08-27T10:00:00Z',
               temperature: 20,
+              temperatureUnit: 'CELSIUS',
+              temperatureReadOnly: true,
               programmedTemperature: 21,
               chamberTime: '02:00:00',
               observations: 'Chamber OK',
@@ -165,6 +170,8 @@ describe('munition-introduction.mapper', () => {
         camara: '202',
         componente: 'comp-1',
         temperatura: 20,
+        temperaturaUnit: 'CELSIUS',
+        temperaturaReadOnly: true,
         temperaturaCorregida: 21,
         observaciones: 'Chamber OK',
       });
@@ -235,6 +242,31 @@ describe('munition-introduction.mapper', () => {
   });
 
   describe('mapMunitionStateToRequest', () => {
+    it('sends denomination UUID and batch value unchanged', () => {
+      const denominationId = '550e8400-e29b-41d4-a716-446655440212';
+      const preservedDenominationId = '550e8400-e29b-41d4-a716-446655440213';
+      const batch = 'LOT-HE-2026-01';
+
+      const request = mapMunitionStateToRequest({
+        componentId: 'comp-1',
+        identificacion: { denominacion: denominationId, lote: batch },
+        weightDataByBalance: {},
+        acondicionamiento: {},
+        existingComponents: [
+          {
+            componentId: 'comp-2',
+            identificationData: { denominationId: preservedDenominationId, batch: 'LOT-HE-2026-02' },
+          },
+        ],
+      });
+
+      expect(request.components[0]?.identificationData).toMatchObject({ denominationId, batch });
+      expect(request.components[1]?.identificationData).toMatchObject({
+        denominationId: preservedDenominationId,
+        batch: 'LOT-HE-2026-02',
+      });
+    });
+
     it('preserves remote runtime data when saving identification only', () => {
       const request = mapMunitionStateToRequest({
         componentId: 'comp-1',
@@ -245,6 +277,7 @@ describe('munition-introduction.mapper', () => {
         existingComponents: [
           {
             componentId: 'comp-1',
+            identificationData: { modules: 6 },
             weightData: [{ balanceId: 21031, weight: 43.567891, weighingDateTime: '2026-08-21T10:34:12Z' }],
             conditioningData: {
               climaticChamberId: 21045,
@@ -256,6 +289,7 @@ describe('munition-introduction.mapper', () => {
         ],
       });
       expect(request.components[0]?.identificationData?.observations).toBe('Prepared identification');
+      expect(request.components[0]?.identificationData?.modules).toBe(6);
       expect(request.components[0]?.weightData).toEqual([
         { balanceId: 21031, weight: 43.567891, weighingDateTime: '2026-08-21T10:34:12Z' },
       ]);
@@ -323,7 +357,7 @@ describe('munition-introduction.mapper', () => {
       expect(req.components).toHaveLength(1);
       const comp = req.components[0];
       expect(comp.componentId).toBe('comp-1');
-      expect(comp.identificationData?.denominationId).toBe(1);
+      expect(comp.identificationData?.denominationId).toBe('1');
 
       // weightData is now an array
       expect(Array.isArray(comp.weightData)).toBe(true);
@@ -356,6 +390,35 @@ describe('munition-introduction.mapper', () => {
       expect(conditioningData?.chamberExitDateTime).toBe(new Date(exitDate).toISOString().replace(/\.\d{3}Z$/, 'Z'));
       expect(conditioningData?.chamberEntryDateTime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
       expect(conditioningData?.chamberExitDateTime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    });
+
+    it('sends conditioning temperature only when execution GET marks it writable', () => {
+      const readOnlyRequest = mapMunitionStateToRequest({
+        componentId: 'comp-readonly',
+        identificacion: {},
+        weightDataByBalance: {},
+        acondicionamiento: {
+          temperatura: 20,
+          temperaturaUnit: TemperatureUnitEnum.CELSIUS,
+          temperaturaReadOnly: true,
+        },
+      });
+      const writableRequest = mapMunitionStateToRequest({
+        componentId: 'comp-writable',
+        identificacion: {},
+        weightDataByBalance: {},
+        acondicionamiento: {
+          temperatura: -5,
+          temperaturaUnit: TemperatureUnitEnum.CELSIUS,
+          temperaturaReadOnly: false,
+        },
+      });
+
+      expect(readOnlyRequest.components[0]?.conditioningData).not.toHaveProperty('temperature');
+      expect(writableRequest.components[0]?.conditioningData).toMatchObject({
+        temperature: -5,
+        temperatureUnit: TemperatureUnitEnum.CELSIUS,
+      });
     });
 
     it('should serialize entered weight data without a selected balance', () => {
@@ -429,26 +492,23 @@ describe('munition-introduction.mapper', () => {
 
       expect(req.components).toHaveLength(2);
       expect(req.components[0].componentId).toBe('granada-01');
-      expect(req.components[0].identificationData?.denominationId).toBe(1);
+      expect(req.components[0].identificationData?.denominationId).toBe('1');
       expect(req.components[1].componentId).toBe('espoleta-01');
-      expect(req.components[1].identificationData?.denominationId).toBe(2);
+      expect(req.components[1].identificationData?.denominationId).toBe('2');
       expect(req.components[1].weightData?.[0].weight).toBe(520);
     });
 
-    it('should map cantidad to quantity in request and parse quantity from remote', () => {
+    it('keeps supplement quantity from Planning out of the execution API payload', () => {
       const res: ShotMunitionResponse = {
         munitionData: [
           {
             componentId: 'comp-suppl',
-            identificationData: {
-              denominationId: 'den-s1',
-              quantity: 8,
-            },
+            identificationData: { denominationId: 'den-s1' },
           },
         ],
       };
       const state = mapRemoteToMunitionState(res);
-      expect(state.identificacion.cantidad).toBe(8);
+      expect(state.identificacion.cantidad).toBeNull();
 
       const req = mapMunitionStateToRequest({
         componentId: 'comp-suppl',
@@ -459,7 +519,46 @@ describe('munition-introduction.mapper', () => {
         weightDataByBalance: {},
         acondicionamiento: {},
       });
-      expect(req.components[0].identificationData?.quantity).toBe(8);
+      expect(req.components[0]?.identificationData).not.toHaveProperty('quantity');
+    });
+  });
+
+  describe('planning component ID mapping', () => {
+    const options = [
+      { value: 'type-fuze', componentId: 'comp-7' },
+      { value: 'type-grenade', componentId: 'cfg-main' },
+      { value: 'legacy-type' },
+    ];
+
+    it('resolves a component type ID to its planning component instance ID', () => {
+      const requestComponentId = resolveMunitionRequestComponentId('type-fuze', options);
+      expect(requestComponentId).toBe('comp-7');
+      expect(resolveMunitionRequestComponentId('type-grenade', options)).toBe('cfg-main');
+      expect(resolveMunitionRequestComponentId('legacy-type', options)).toBe('legacy-type');
+
+      const request = mapMunitionStateToRequest({
+        componentId: requestComponentId,
+        identificacion: {},
+        weightDataByBalance: {},
+        acondicionamiento: {},
+      });
+      expect(request.components[0]?.componentId).toBe('comp-7');
+    });
+
+    it('maps execution response component IDs back to local type IDs', () => {
+      const response: ShotMunitionResponse = {
+        munitionData: [
+          { componentId: 'comp-7', identificationData: { batch: 'LOT-1' } },
+          { componentId: 'cfg-main', identificationData: { batch: 'LOT-3' } },
+          { componentId: 'legacy-type-id', identificationData: { batch: 'LOT-2' } },
+        ],
+      };
+
+      expect(mapShotMunitionResponseToLocalComponentIds(response, options).munitionData).toEqual([
+        { componentId: 'type-fuze', identificationData: { batch: 'LOT-1' } },
+        { componentId: 'type-grenade', identificationData: { batch: 'LOT-3' } },
+        { componentId: 'legacy-type-id', identificationData: { batch: 'LOT-2' } },
+      ]);
     });
   });
 });

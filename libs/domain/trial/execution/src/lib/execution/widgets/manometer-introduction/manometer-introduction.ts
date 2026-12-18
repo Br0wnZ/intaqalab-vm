@@ -32,6 +32,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 
 import { ExecutionStore } from '../../../+state/execution.store';
 import { EquipmentSensorsService, ShotManometerPressuresService } from '../../../data-access';
+import { CalibryStatusField } from '../../directives/calibry-status-field.directive';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import { EquipmentTypeEnum } from '../../models';
 import type { WidgetFormState } from '../../models/execution-grid.models';
@@ -89,6 +90,7 @@ export interface DataFormModel {
   imports: [
     FormField,
     ReadonlyContentDirective,
+    CalibryStatusField,
     FormTouchDirective,
     ShotEditButton,
     MatButtonModule,
@@ -224,7 +226,13 @@ export interface DataFormModel {
               </mat-select>
             </mat-form-field>
 
-            <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
+            <mat-form-field
+              appearance="outline"
+              floatLabel="always"
+              subscriptSizing="dynamic"
+              class="w-full"
+              [intaCalibryStatus]="calibryStatus()"
+            >
               <mat-label>{{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.PRESION_LABEL' | translate }}</mat-label>
               <input
                 matInput
@@ -386,7 +394,13 @@ export interface DataFormModel {
             </mat-form-field>
 
             <!-- Altura media (read-only computed) -->
-            <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic" class="w-full">
+            <mat-form-field
+              appearance="outline"
+              floatLabel="always"
+              subscriptSizing="dynamic"
+              class="w-full"
+              [intaCalibryStatus]="calibryStatus()"
+            >
               <mat-label>
                 {{ 'TRIAL_EXECUTION.WIDGETS.MANOMETER_INTRODUCTION.ALTURA_MEDIA_LABEL' | translate }}
               </mat-label>
@@ -546,6 +560,7 @@ export class ManometerIntroduction extends BaseFormWidgetComponent {
     const converted = convertPressureValue(state.presion, state.presionUnit, this.pressureDisplayUnit());
     return converted !== null ? formatPreciseNumber(converted, this.#locale()) : '—';
   });
+  protected readonly calibryStatus = computed(() => this.#store.manometerIntroduction().calibryCalculation?.status);
   protected readonly calibryStatusLabel = computed(() => {
     const status = this.#store.manometerIntroduction().calibryCalculation?.status;
     return status && status !== 'NO_DATA'

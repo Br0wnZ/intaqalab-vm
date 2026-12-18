@@ -51,6 +51,7 @@ export class EquipmentCatalogService {
           ...(category === EquipmentTypeEnum.DOPPLER_RADAR ||
           category === EquipmentTypeEnum.BALANCE ||
           category === EquipmentTypeEnum.PRESSURE_GAUGE ||
+          category === EquipmentTypeEnum.CLIMATIC_CHAMBER ||
           category === EquipmentTypeEnum.PROBE
             ? { itemType: ['STANDARD'] }
             : {}),

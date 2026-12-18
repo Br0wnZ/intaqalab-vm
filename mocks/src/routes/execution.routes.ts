@@ -175,7 +175,8 @@ executionRouter.post('/:centerId/fire-trials/:fireTrialId/execution/calibry-calc
     procedure !== undefined &&
     procedure !== 'CET_SEG_VEL' &&
     procedure !== 'CET_MAO' &&
-    procedure !== 'CET_PRES_MAN'
+    procedure !== 'CET_PRES_MAN' &&
+    procedure !== 'CET_ACON_MUNI'
   ) {
     res.status(400).json({ title: 'Invalid Calibry procedure', status: 400 });
     return;

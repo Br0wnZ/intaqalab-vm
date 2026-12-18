@@ -307,13 +307,17 @@ export const EquipmentSelectorStore = signalStore(
         );
       }
 
-      function reconcileWeightMunitionSelection(
+      function reconcileMunitionSelection(
         row: TagRow,
         series: readonly string[],
         disparos: readonly string[],
       ): Record<string, string> {
         const selectedMunitionId = row.fieldValues['municion'];
-        if (store.selectedTagId() !== EquipmentMagnitudeTagEnum.PESOS || !selectedMunitionId) {
+        const tagId = store.selectedTagId();
+        if (
+          (tagId !== EquipmentMagnitudeTagEnum.PESOS && tagId !== EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO) ||
+          !selectedMunitionId
+        ) {
           return row.fieldValues;
         }
 
@@ -447,7 +451,11 @@ export const EquipmentSelectorStore = signalStore(
         setFieldValue(rowId: string, fieldKey: string, value: string): void {
           const tagId = store.selectedTagId();
           if (!tagId || isFieldOptionDisabled(rowId, fieldKey, value)) return;
-          if (tagId === EquipmentMagnitudeTagEnum.PESOS && fieldKey === 'municion' && value) {
+          if (
+            (tagId === EquipmentMagnitudeTagEnum.PESOS || tagId === EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO) &&
+            fieldKey === 'municion' &&
+            value
+          ) {
             const row = store.activeTagRows().find((item) => item.rowId === rowId);
             const allowedSeries =
               row && row.series.length > 0 ? row.series : store.activeSeriesOptions().map((option) => option.value);
@@ -476,7 +484,7 @@ export const EquipmentSelectorStore = signalStore(
                 ? {
                     ...r,
                     series,
-                    fieldValues: reconcileWeightMunitionSelection(r, series, r.disparos),
+                    fieldValues: reconcileMunitionSelection(r, series, r.disparos),
                   }
                 : r,
             ),
@@ -499,7 +507,7 @@ export const EquipmentSelectorStore = signalStore(
               return {
                 ...r,
                 disparos: selectedShots,
-                fieldValues: reconcileWeightMunitionSelection(r, r.series, selectedShots),
+                fieldValues: reconcileMunitionSelection(r, r.series, selectedShots),
               };
             }),
           }));
@@ -529,7 +537,7 @@ export const EquipmentSelectorStore = signalStore(
                     ...r,
                     series,
                     disparos,
-                    fieldValues: reconcileWeightMunitionSelection(r, series, disparos),
+                    fieldValues: reconcileMunitionSelection(r, series, disparos),
                   }
                 : r,
             ),
@@ -554,7 +562,10 @@ export const EquipmentSelectorStore = signalStore(
           if (!categoryId) return [];
           if (categoryId === 'canal') return CHANNEL_OPTIONS;
           if (categoryId === EquipmentTypeEnum.MUNITION) {
-            if (store.selectedTagId() !== EquipmentMagnitudeTagEnum.PESOS) return [];
+            const tagId = store.selectedTagId();
+            if (tagId !== EquipmentMagnitudeTagEnum.PESOS && tagId !== EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO) {
+              return [];
+            }
             const selectedSeries =
               series && series.length > 0 ? series : store.activeSeriesOptions().map((option) => option.value);
             const options = selectPlannedMunitionDenominations(

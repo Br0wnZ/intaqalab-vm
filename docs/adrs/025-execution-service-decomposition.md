@@ -37,6 +37,8 @@ Descomponer `ExecutionService` en servicios de acceso a datos cohesionados por f
 4. **Fachada temporal.** `ExecutionService` se reduce a una clase de delegación con referencias directas a los recursos de los nuevos servicios. La identidad de los recursos se conserva, por lo que ningún consumidor cambia y las 43 pruebas existentes siguen siendo el oráculo de comportamiento.
 5. **Migración por lotes y retirada.** Los consumidores se migran por grupos (widgets de disparo, orientación y análisis, features del store, diálogos y shell) y la fachada se elimina al terminar. `src/index.ts` exporta explícitamente los servicios y conserva los tipos públicos.
 
+**Estado actual de la migración:** Los consumidores productivos del dominio execution usan servicios granulares. `ExecutionService` permanece como fachada de compatibilidad `@deprecated` con cero consumidores productivos en la librería. No añadir métodos ni inyectarlo en widgets, stores o diálogos nuevos; eliminar fachada será decisión/migración independiente.
+
 Los nuevos servicios son `providedIn: 'root'` para no alterar el contexto de inyección de las features del store, que los inyectan dentro de `withComputed` y `withHooks`. Permanecen dentro de la misma librería Nx: no se crea un proyecto nuevo porque no existe un segundo consumidor de dominio y sí habría que añadir alias, tags y restricciones de frontera sin beneficio inmediato.
 
 ### Alternativas rechazadas
@@ -65,7 +67,7 @@ Los nuevos servicios son `providedIn: 'root'` para no alterar el contexto de iny
 - Los recursos deben exponerse por referencia, no mediante getters que construyan objetos nuevos; se cubre con un test de identidad en la fachada.
 - La extracción de `awaitResource` debe conservar literalmente su filtro inicial y su `take(1)`; cualquier "mejora" altera carreras existentes.
 - Los `vi.spyOn` sobre métodos de la fachada pueden dejar de interceptar llamadas internas; se auditan antes de cada extracción.
-- La fachada puede perpetuar el _god-service_ si no se retira; el plan fija la retirada en la fase 5 y prohíbe nuevas inyecciones de `ExecutionService` desde la fase 4.
+- La fachada puede perpetuar el _god-service_; aunque consumidores productivos ya migraron, se conserva temporalmente por compatibilidad y no se amplía.
 - Persisten deudas separadas: PUT vía `httpResource` (ADR-020) y `GET /planning/equipment/*` fuera de `data-access-planning` (ADR-017). Se documentan como fase 6 y no se mezclan con este refactor.
 
 ### Verificación

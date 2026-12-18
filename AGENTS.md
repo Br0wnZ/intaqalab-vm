@@ -77,7 +77,7 @@ Route tasks to specialized skills in `.agents/skills/`:
 - **Swagger / OpenAPI Integration:** `swagger-api-architect`
 - **Chart.js v4 Visualizations:** `chartjs-expert`
 - **UI Layout, Tailwind & A11y:** `ui-design-engineer`
-- **Execution Grid Widgets:** `ui-design-engineer`
+- **Execution widgets / status changes:** Start with [`docs/EXECUTION_WIDGETS_HANDOVER.md`](docs/EXECUTION_WIDGETS_HANDOVER.md) for skill routing and workflow; use `execution-domain-expert` as domain lead. Add `widget-service-integration` for API/data/persistence, `ui-design-engineer` for UI, and other specialists only for touched concerns.
 - **i18n & Translations (`es/en/de`):** `i18n-expert`
 - **Express Mock Server & Fixtures:** `mock-server-expert`
 - **NgRx SignalStore:** `signalstore-expert`
@@ -90,6 +90,8 @@ Route tasks to specialized skills in `.agents/skills/`:
 - **Planning data read layer (`@intaqalab/data-access-planning`, ADR-017):** `execution-domain-expert` / `planning-specialist`
 - **Execution Shot-Scoped Read Helpers (`libs/domain/trial/execution/src/lib/data-access`, ADR-019):** `execution-domain-expert` / `widget-service-integration`
 - **Execution Service Decomposition & Widget Data Access (`libs/domain/trial/execution/src/lib/data-access/execution`, ADR-025):** `execution-domain-expert` / `widget-service-integration`
+- **Execution loading/error/success states:** `view-state-pattern` + `ui-design-engineer`; keep HTTP view state separate from trial/runtime/shot/Calibry status (ADR-032/033).
+- **Execution widget tests:** `angular-testing-expert` + relevant execution skill; run focused `npx nx test execution --run <spec>` and `npx nx lint execution`.
 - **Master Data Domain:** `master-data-specialist`
 - **Sub-Agent Delegation:** `caveman:cavecrew` (plugin `caveman`)
 
@@ -147,6 +149,7 @@ Each consolidated skill in `.agents/skills/` contains a **⚡ Quick Mode** subse
 - **Inputs & Selects:** ⚡ **MANDATORY.** All `matInput` and `mat-select` controls MUST have floating labels via `<mat-label>{{ '...' | translate }}</mat-label>` inside `<mat-form-field>` and placeholder i18n (`[placeholder]="'...' | translate"`).
 - **Store Injection in Components:** 🚫 **PROHIBITED accessing stores in templates (`store.prop()`).** Stores are injected privately (`readonly #store = inject(Store)`). Templates access data exclusively through exposed computed signals.
 - **Execution Service Decomposition (ADR-025):** ⚡ **MANDATORY.** `ExecutionService` is `@deprecated` and acts strictly as a temporary compatibility facade (0 production consumers in execution lib). Adding new methods or injecting `ExecutionService` in new widgets, stores, or dialogs is 🚫 **PROHIBITED**. All execution data access MUST be organized by domain under `libs/domain/trial/execution/src/lib/data-access/execution/` (`shot/`, `state/`, `readiness/`, `equipment/`, `preferences/`, `analytics/`, `planning/`). URLs must use pure URL builders in `shared/execution-endpoints.ts` (`executionTrialUrl`), imperative fetches must use `awaitResourceValue` from `shared/resource-await.ts`, and models must reside in `execution/models/*.models.ts`. Widgets and tests MUST inject and mock the granular domain service directly (`ShotVelocitiesService`, `ShotMunitionService`, `ShotAcousticLevelService`, etc.).
+- **Calibry Status Feedback (ADR-033):** ⚡ **MANDATORY.** Readonly outputs fed by Calibry calculations MUST apply `[intaCalibryStatus]="calibryStatus()"` on their `mat-form-field` (`CalibryStatusField`). No status ⇒ no style. Colors only in `libs/shared/theme/src/lib/_utilities.scss`; never per-widget border class switches.
 - **Shot-Scoped Planning Data in Execution Widgets:** ⚡ **MANDATORY.** Any execution widget needing shot-specific planned configurations or warehouse stocks MUST consume shared reactive handles (`inject*` from `@intaqalab/domain-trial-execution` or internal data-access). Widgets must pass down derived option signals via `input()` to child tabs (e.g. `[componenteOptions]="componenteOptions()"`). Never invoke `/planning/...` directly (ADR-017) and never write duplicate state/parsing logic inside widget classes (ADR-019).
 - **State Decision Hierarchy:**
   1. `readonly #store = inject(Store)` — Private store injection; component exposes computed signals for template.
@@ -200,4 +203,4 @@ Boundaries: code/commits/PRs written normal.
 
 ---
 
-<!-- AGENTS_VERSION: 1.7.4 | UPDATED: 2026-12-15 -->
+<!-- AGENTS_VERSION: 1.8.1 | UPDATED: 2026-12-18 -->

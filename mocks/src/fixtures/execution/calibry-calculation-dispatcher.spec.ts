@@ -47,6 +47,8 @@ describe('Calibry calculation dispatcher', () => {
     expect(await all).toMatchObject([
       { procedure: 'CET_SEG_VEL', status: 'UP_TO_DATE' },
       { procedure: 'CET_MAO', status: 'UP_TO_DATE' },
+      { procedure: 'CET_PRES_MAN', status: 'UP_TO_DATE' },
+      { procedure: 'CET_ACON_MUNI', status: 'UP_TO_DATE' },
     ]);
   });
 
@@ -56,11 +58,14 @@ describe('Calibry calculation dispatcher', () => {
       CalibryCalculationConflict,
     );
     const seguimiento = recalculateCalibryCalculation('trial-conflict', 'CET_SEG_VEL');
-    expect(await recalculateCalibryCalculation('trial-conflict')).toMatchObject([
+    const all = recalculateCalibryCalculation('trial-conflict');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await all).toMatchObject([
       { procedure: 'CET_SEG_VEL', status: 'CALCULATING' },
       { procedure: 'CET_MAO', status: 'CALCULATING' },
+      { procedure: 'CET_PRES_MAN', status: 'UP_TO_DATE' },
+      { procedure: 'CET_ACON_MUNI', status: 'UP_TO_DATE' },
     ]);
-    await vi.advanceTimersByTimeAsync(300);
     await Promise.all([pending, seguimiento]);
   });
 

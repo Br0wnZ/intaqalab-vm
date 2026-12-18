@@ -56,7 +56,7 @@ En W3, el selector de disparos permite consulta local en `IN_PROGRESS`, `PLANNED
 
 ## Consecuencias
 
-- `docs/WIDGET_SYSTEM.md`, `AGENTS.md` y skills de ejecución enlazan a este ADR en vez de duplicar diagramas incompatibles.
+- `docs/EXECUTION_WIDGETS_HANDOVER.md`, `docs/WIDGET_SYSTEM.md`, `AGENTS.md` y skills de ejecución enlazan a este ADR en vez de duplicar diagramas incompatibles. La guía de relevo enruta además cada tipo de cambio a su skill principal y complementarias.
 - Toda UI distingue estado global de prueba de estado/progreso de disparo.
 - Etiquetas localizadas no sustituyen enum ni cambian significado; `CLOSED` es «Finalizada» en el ciclo funcional aunque UI también pueda decir «Cerrada».
 - No se modifican endpoints, modelos ni permisos en esta decisión; cambios futuros de contrato/behavior requieren ADR y pruebas específicas.

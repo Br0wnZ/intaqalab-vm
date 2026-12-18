@@ -164,7 +164,8 @@ interface BalanceFields {
           matInput
           type="text"
           readonly
-          [disabled]="!canEditWeightData()"
+          tabindex="-1"
+          class="caret-transparent cursor-default pointer-events-none select-none"
           [value]="weighingRangeValue() ?? ''"
           [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.RANGO_PESADA_PLACEHOLDER' | translate"
         />

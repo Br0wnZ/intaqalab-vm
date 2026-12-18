@@ -1025,6 +1025,7 @@ export interface ShotMunitionConditioningData {
   chamberExitDateTime?: string | null;
   temperature?: number | null;
   temperatureUnit?: string | null;
+  temperatureReadOnly?: boolean;
   programmedTemperature?: number | null;
   programmedTemperatureUnit?: string | null;
   chamberTime?: string | null;
@@ -1039,6 +1040,7 @@ export interface ShotMunitionComponent {
 }
 
 export interface ShotMunitionResponse {
+  calibryCalculation?: CalibryCalculation | null;
   munitionData: ShotMunitionComponent[];
 }
 
@@ -1101,10 +1103,22 @@ export function getShotMunition(fireTrialId: string, seriesId: string, shotId: s
       }
     }
     state.set(key, initial);
-    return cloneMunitionState(initial);
+    const response = cloneMunitionState(initial);
+    response.calibryCalculation = getCalibryCalculation(
+      fireTrialId,
+      response.calibryCalculation ?? { status: 'NO_DATA', calculatedAt: null, error: null },
+      'CET_ACON_MUNI',
+    );
+    return response;
   }
 
-  return cloneMunitionState(current);
+  const response = cloneMunitionState(current);
+  response.calibryCalculation = getCalibryCalculation(
+    fireTrialId,
+    response.calibryCalculation ?? { status: 'NO_DATA', calculatedAt: null, error: null },
+    'CET_ACON_MUNI',
+  );
+  return response;
 }
 
 export function setShotMunition(
@@ -1124,30 +1138,44 @@ export function setShotMunition(
 
   const state = getOrCreateMunitionMap(fireTrialId);
   const key = `${seriesId}|${shotId}`;
+  const previous = state.get(key) ?? cloneMunitionState(defaultMunitionState());
 
   const updated: ShotMunitionResponse = {
-    munitionData: (payload.components || []).map((comp) => ({
-      componentId: comp.componentId,
-      identificationData: comp.identificationData ?? null,
-      weightData: Array.isArray(comp.weightData)
-        ? comp.weightData.map((w: ShotMunitionWeightData) => ({
-            ...w,
-            weighingRange: w.weighingRange ?? (w.balanceId === 21032 ? '0 - 2000' : '0 - 500'),
-          }))
-        : null,
-      conditioningData: comp.conditioningData
-        ? {
-            ...comp.conditioningData,
-            temperature: comp.conditioningData.temperature ?? 20,
-            temperatureUnit: comp.conditioningData.temperatureUnit ?? 'CELSIUS',
-            programmedTemperature: comp.conditioningData.programmedTemperature ?? 21,
-            programmedTemperatureUnit: comp.conditioningData.programmedTemperatureUnit ?? 'CELSIUS',
-            chamberTime: comp.conditioningData.chamberTime ?? '02:30:00',
-          }
-        : null,
-    })),
+    calibryCalculation: { status: 'PENDING', calculatedAt: null, error: null },
+    munitionData: (payload.components || []).map((comp) => {
+      const previousConditioning = previous.munitionData.find(
+        (item) => item.componentId === comp.componentId,
+      )?.conditioningData;
+      const hasWritableTemperature = comp.conditioningData?.temperature !== undefined;
+      return {
+        componentId: comp.componentId,
+        identificationData: comp.identificationData ?? null,
+        weightData: Array.isArray(comp.weightData)
+          ? comp.weightData.map((w: ShotMunitionWeightData) => ({
+              ...w,
+              weighingRange: w.weighingRange ?? (w.balanceId === 21032 ? '0 - 2000' : '0 - 500'),
+            }))
+          : null,
+        conditioningData: comp.conditioningData
+          ? {
+              ...comp.conditioningData,
+              temperature: hasWritableTemperature
+                ? comp.conditioningData.temperature
+                : (previousConditioning?.temperature ?? 20),
+              temperatureUnit:
+                comp.conditioningData.temperatureUnit ?? previousConditioning?.temperatureUnit ?? 'CELSIUS',
+              temperatureReadOnly: hasWritableTemperature ? false : (previousConditioning?.temperatureReadOnly ?? true),
+              programmedTemperature: previousConditioning?.programmedTemperature ?? 21,
+              programmedTemperatureUnit: previousConditioning?.programmedTemperatureUnit ?? 'CELSIUS',
+              chamberTime: previousConditioning?.chamberTime ?? '02:30:00',
+            }
+          : null,
+      };
+    }),
   };
 
+  invalidateCalibryCalculation(fireTrialId, 'CET_ACON_MUNI');
+  updated.calibryCalculation = getCalibryCalculation(fireTrialId, updated.calibryCalculation, 'CET_ACON_MUNI');
   state.set(key, updated);
   return cloneMunitionState(updated);
 }
@@ -1217,10 +1245,11 @@ export function applyMunitionConditioningBulkConfiguration(
       throw new Error('INVALID_MUNITION_BULK_CONFIGURATION');
     }
 
-    updates.push({ key, value: { munitionData } });
+    updates.push({ key, value: { ...current, munitionData } });
   }
 
   for (const update of updates) state.set(update.key, update.value);
+  invalidateCalibryCalculation(fireTrialId, 'CET_ACON_MUNI');
 
   return { updatedShotIds: [...payload.assignedShotIds] };
 }

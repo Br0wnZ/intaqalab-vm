@@ -3,7 +3,7 @@ import { FormField, apply, disabled, form } from '@angular/forms/signals';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { type PlanningConditionsShot, PlanningLoadingZonesService } from '@intaqalab/data-access-planning';
+import { PlanningLoadingZonesService } from '@intaqalab/data-access-planning';
 import { InputSelect } from '@intaqalab/ui';
 import { createDirtyTracker, nonNegativeSchema } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -171,7 +171,6 @@ export class MunitionIdentificacionTabComponent {
   readonly hasShotSelection = input(false);
   readonly trialNumber = input<string | null>(null);
   readonly modoFuncionamientoOptions = input<Array<{ value: string; label: string }>>([]);
-  readonly shotConditions = input<PlanningConditionsShot | null>(null);
   readonly componentChange = output<string>();
   readonly denominationChange = output<string>();
 
@@ -284,21 +283,18 @@ export class MunitionIdentificacionTabComponent {
     const currentLote = this.identFormModel().lote;
     const denominacion = this.identFormModel().denominacion;
 
-    if (currentLote && !warehouseBatches.some((l) => l.value === currentLote)) {
-      return [
-        ...warehouseBatches,
-        {
-          value: currentLote,
-          label: currentLote,
-          denominationId: denominacion ?? '',
-          quantity: 0,
-          inStock: true,
-          planned: false,
-        },
-      ];
-    }
+    if (!currentLote || !warehouseBatches.some((l) => l.value === currentLote)) return warehouseBatches;
 
-    return warehouseBatches;
+    return [
+      {
+        value: currentLote,
+        label: currentLote,
+        denominationId: denominacion ?? '',
+        quantity: 0,
+        inStock: true,
+        planned: false,
+      },
+    ];
   });
 
   readonly selectedDenominationOption = computed(() => {
@@ -482,17 +478,12 @@ export class MunitionIdentificacionTabComponent {
 
   readonly plannedModoFuncionamiento = computed<string | null>(() => {
     if (!this.isEspoleta()) return null;
-    return this.selectedComponent()?.planned.fuseWorkingModeId ?? this.shotConditions()?.fuseWorkingModeId ?? null;
+    return this.selectedComponent()?.planned.fuseWorkingModeId ?? null;
   });
 
   readonly plannedGraduacionEspoleta = computed<number | null>(() => {
     if (!this.isEspoleta()) return null;
-    return (
-      this.selectedComponent()?.planned.fuseMeasurement ??
-      this.shotConditions()?.fuseGraduation ??
-      this.shotConditions()?.fuseMeasurement ??
-      null
-    );
+    return this.selectedComponent()?.planned.fuseMeasurement ?? null;
   });
 
   readonly isModoFuncionamientoDisabled = computed<boolean>(() => {
@@ -533,22 +524,6 @@ export class MunitionIdentificacionTabComponent {
         untracked(() => {
           if (this.identFormModel().cantidad !== null) {
             this.identFormModel.update((m) => ({ ...m, cantidad: null }));
-          }
-        });
-      }
-    });
-
-    // Cascada: si el componente es espoleta y planning define modo o graduación, sincronizarlos
-    effect(() => {
-      if (this.isEspoleta()) {
-        const plannedMode = this.plannedModoFuncionamiento();
-        const plannedGrad = this.plannedGraduacionEspoleta();
-        untracked(() => {
-          if (plannedMode !== null && plannedMode !== undefined) {
-            this.identFormModel.update((m) => ({ ...m, modoFuncionamiento: plannedMode }));
-          }
-          if (plannedGrad !== null && plannedGrad !== undefined) {
-            this.graduacionEspoletaField.set(this.#numToField(plannedGrad, 's'));
           }
         });
       }
@@ -626,17 +601,15 @@ export class MunitionIdentificacionTabComponent {
     const isEspoleta = this.isEspoleta();
     const isCarga = this.isCargaDeProyeccion();
     const isSuplemento = this.isSuplemento();
-    const plannedMode = this.plannedModoFuncionamiento();
-    const plannedGrad = this.plannedGraduacionEspoleta();
     const plannedQty = this.plannedQuantity();
     return {
       componente,
       denominacion,
       lote,
-      modoFuncionamiento: isEspoleta ? (plannedMode ?? modoFuncionamiento) : null,
+      modoFuncionamiento: isEspoleta ? modoFuncionamiento : null,
       numeroCliente: this.numeroClienteField(),
       observaciones: this.observacionesField(),
-      graduacionEspoleta: isEspoleta ? (plannedGrad ?? this.#parseNum(this.graduacionEspoletaField())) : null,
+      graduacionEspoleta: isEspoleta ? this.#parseNum(this.graduacionEspoletaField()) : null,
       loadingZone: isCarga ? (loadingZone ?? null) : null,
       cantidad: isSuplemento ? (plannedQty ?? cantidad ?? null) : null,
     };
@@ -667,11 +640,9 @@ export class MunitionIdentificacionTabComponent {
     const isEspoleta = this.#checkIsEspoleta(targetCompId);
     const isCarga = this.#checkIsCargaDeProyeccion(targetCompId);
     const isSuplemento = this.#checkIsSuplemento(targetCompId);
-    const plannedMode = this.plannedModoFuncionamiento();
-    const plannedGrad = this.plannedGraduacionEspoleta();
     const plannedQty = this.plannedQuantity();
-    const finalMode = isEspoleta ? (plannedMode ?? data.modoFuncionamiento ?? null) : null;
-    const finalGrad = isEspoleta ? (plannedGrad ?? data.graduacionEspoleta ?? null) : null;
+    const finalMode = isEspoleta ? (data.modoFuncionamiento ?? null) : null;
+    const finalGrad = isEspoleta ? (data.graduacionEspoleta ?? null) : null;
     const finalLoadingZone = isCarga ? (data.loadingZone ?? null) : null;
     const finalCantidad = isSuplemento ? (plannedQty ?? data.cantidad ?? null) : null;
 
@@ -701,11 +672,9 @@ export class MunitionIdentificacionTabComponent {
     const isEspoleta = this.#checkIsEspoleta(stored.componente);
     const isCarga = this.#checkIsCargaDeProyeccion(stored.componente);
     const isSuplemento = this.#checkIsSuplemento(stored.componente);
-    const plannedMode = this.plannedModoFuncionamiento();
-    const plannedGrad = this.plannedGraduacionEspoleta();
     const plannedQty = this.plannedQuantity();
-    const finalMode = isEspoleta ? (plannedMode ?? stored.modoFuncionamiento) : null;
-    const finalGrad = isEspoleta ? (plannedGrad ?? stored.graduacionEspoleta) : null;
+    const finalMode = isEspoleta ? stored.modoFuncionamiento : null;
+    const finalGrad = isEspoleta ? stored.graduacionEspoleta : null;
     const finalLoadingZone = isCarga ? (stored.loadingZone ?? null) : null;
     const finalCantidad = isSuplemento ? (plannedQty ?? stored.cantidad ?? null) : null;
 

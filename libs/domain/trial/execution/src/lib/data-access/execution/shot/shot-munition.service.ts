@@ -69,6 +69,7 @@ export class ShotMunitionService {
     };
   });
 
+  /** GET returns execution data enriched with Planning temperature ownership and Calibry status. */
   async fetchShotMunition(
     fireTrialId: FireTrial['id'],
     seriesId: string,

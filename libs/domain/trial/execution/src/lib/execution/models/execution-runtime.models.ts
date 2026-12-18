@@ -86,7 +86,7 @@ export interface CalibryCalculation {
   error?: CalibryCalculationError | null;
 }
 
-export type CalibryProcedure = 'CET_SEG_VEL' | 'CET_MAO' | 'CET_PRES_MAN';
+export type CalibryProcedure = 'CET_SEG_VEL' | 'CET_MAO' | 'CET_PRES_MAN' | 'CET_ACON_MUNI';
 
 export interface CalibryProcedureCalculation extends CalibryCalculation {
   procedure: CalibryProcedure;

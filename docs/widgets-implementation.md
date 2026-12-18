@@ -1,4 +1,6 @@
-Criterio: **implementado** = mismo patrón que Velocidades: borradores por serie/disparo/equipo y envío de todos los equipos cuando el contrato API lo permite.
+> **Snapshot histórico de implementación, fechado 2026-12-02.** Las tablas de abajo describen el estado observado entonces; no son matriz vigente ni deben usarse para decidir comportamiento nuevo. Contrastar siempre código, API y tests. Para onboarding y reglas actuales, consultar [Guía de relevo de widgets](EXECUTION_WIDGETS_HANDOVER.md) y [catálogo de widgets](WIDGET_SYSTEM.md).
+
+Criterio histórico: **implementado** = mismo patrón que Velocidades: borradores por serie/disparo/equipo y envío de todos los equipos cuando el contrato API lo permite.
 
 | Componente                                                   | Implementado | API array PUT/GET                          |
 | ------------------------------------------------------------ | ------------ | ------------------------------------------ |

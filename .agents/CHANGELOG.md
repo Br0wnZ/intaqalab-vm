@@ -505,3 +505,47 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/) y [Semantic Ver
 ## [execution-domain-expert - 1.5.7] - 2026-12-15
 
 - Clarify runtime PAUSED state scope
+
+## [execution-domain-expert - 1.6.0] - 2026-12-16
+
+- Add Calibry status feedback rule (ADR-033)
+
+## [widget-service-integration - 1.6.0] - 2026-12-16
+
+- Add Calibry status feedback checklist (ADR-033)
+
+## [ui-design-engineer - 1.2.0] - 2026-12-16
+
+- Add status feedback pattern for readonly outputs (ADR-033)
+
+## [angular-testing-expert - 1.1.6] - 2026-12-16
+
+- Add attribute directive test recipe
+
+## [AGENTS.md - 1.8.0] - 2026-12-16
+
+- Add Calibry status feedback rule (ADR-033)
+
+## [AGENTS.md - 1.8.1] - 2026-12-18
+
+- Route execution widget work through handover guide
+
+## [execution-domain-expert - 1.6.1] - 2026-12-18
+
+- Add execution widget maintenance routing and handover
+
+## [widget-service-integration - 1.6.1] - 2026-12-18
+
+- Route execution widget integration work through handover guide
+
+## [view-state-pattern - 1.1.1] - 2026-12-18
+
+- Clarify execution widget remote view-state boundaries
+
+## [ui-design-engineer - 1.2.1] - 2026-12-18
+
+- Clarify execution widget architecture and routing
+
+## [execution-domain-expert - 1.6.2] - 2026-12-18
+
+- Correct concurrent widget save guidance

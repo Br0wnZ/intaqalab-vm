@@ -133,6 +133,7 @@ describe('shot-munition.selectors', () => {
       expect(options).toHaveLength(2);
       expect(options[0]).toEqual({
         value: 'type-granada-155',
+        componentId: 'cfg-1',
         label: 'Granada 155mm',
         category: 'granada',
         rawCategory: 'MUNITION',
@@ -151,6 +152,7 @@ describe('shot-munition.selectors', () => {
 
       expect(options[1]).toEqual({
         value: 'type-espoleta-4ap',
+        componentId: 'sub-1',
         label: 'Espoleta 4AP',
         category: 'espoleta',
         rawCategory: 'MUNITION_COMPONENT',

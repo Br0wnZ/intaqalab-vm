@@ -50,6 +50,7 @@ export * from './shot-metcm.models';
 
 // Execution runtime models (state, progress, measurements, countdown, transitions)
 export * from './execution-runtime.models';
+export * from './calibry-calculation.models';
 
 // Execution planning models (document, approval, munition options)
 export * from './execution-planning.models';

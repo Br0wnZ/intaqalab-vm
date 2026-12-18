@@ -5,6 +5,7 @@ import type {
   MunitionIntroIdentificationState,
   MunitionIntroWeightState,
 } from '../../../+state/execution-state.models';
+import type { ShotMunitionComponentOption } from '../../../data-access/models';
 import type {
   ShotMunitionComponentRequest,
   ShotMunitionComponentResponse,
@@ -61,6 +62,31 @@ export function toUtcIsoDateTime(value: string | Date | null | undefined): strin
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/** Resolves a local component-type ID to Planning item ID required as Widget 20 `componentId`. */
+export function resolveMunitionRequestComponentId(
+  componentId: string,
+  options: readonly Pick<ShotMunitionComponentOption, 'value' | 'componentId'>[],
+): string {
+  const optionByPlanningId = options.find((option) => option.componentId === componentId);
+  if (optionByPlanningId?.componentId) return optionByPlanningId.componentId;
+  return options.find((option) => option.value === componentId)?.componentId ?? componentId;
+}
+
+/** Maps execution response IDs back to local type IDs used by the widget state. */
+export function mapShotMunitionResponseToLocalComponentIds(
+  response: ShotMunitionResponse,
+  options: readonly Pick<ShotMunitionComponentOption, 'value' | 'componentId'>[],
+): ShotMunitionResponse {
+  return {
+    ...response,
+    munitionData: response.munitionData.map((component) => ({
+      ...component,
+      componentId:
+        options.find((option) => option.componentId === component.componentId)?.value ?? component.componentId,
+    })),
+  };
 }
 
 /**
@@ -147,6 +173,8 @@ export function mapRemoteToMunitionState(
         fechaHoraEntrada: null,
         fechaHoraSalida: null,
         temperatura: null,
+        temperaturaUnit: null,
+        temperaturaReadOnly: null,
         temperaturaCorregida: null,
         observaciones: null,
       },
@@ -189,7 +217,7 @@ export function mapRemoteToMunitionState(
       modoFuncionamiento: ident?.fuseWorkingModeId ?? null,
       graduacionEspoleta: ident?.fuseGraduation ?? null,
       loadingZone: ident?.loadingZone ?? null,
-      cantidad: ident?.quantity ?? null,
+      cantidad: null,
       observaciones: ident?.observations ?? null,
     },
     weight: activeWeight,
@@ -200,6 +228,8 @@ export function mapRemoteToMunitionState(
       fechaHoraEntrada: toDateTimeLocalInput(cond?.chamberEntryDateTime),
       fechaHoraSalida: toDateTimeLocalInput(cond?.chamberExitDateTime),
       temperatura: cond?.temperature ?? null,
+      temperaturaUnit: cond?.temperatureUnit ?? null,
+      temperaturaReadOnly: cond?.temperatureReadOnly ?? null,
       temperaturaCorregida: cond?.programmedTemperature ?? null,
       observaciones: cond?.observations ?? null,
     },
@@ -225,12 +255,6 @@ export function mapMunitionStateToRequest(params: {
 }): ShotMunitionRequest {
   const { componentId, identificacion, weightDataByBalance, acondicionamiento, existingComponents = [] } = params;
 
-  const normalizeDenominationId = (value: string | number | null | undefined): number | null => {
-    if (value === null || value === undefined || value === '') return null;
-    const denominationId = Number(value);
-    return Number.isFinite(denominationId) ? denominationId : null;
-  };
-
   // Build the weightData array from all in-memory balance entries
   const weightData = Object.values(weightDataByBalance).map((entry) => ({
     balanceId: resolveBalanceId(entry.balance),
@@ -244,22 +268,29 @@ export function mapMunitionStateToRequest(params: {
     observations: entry.observations ?? null,
   }));
 
+  const existingCurrentComponent = existingComponents.find((component) => component.componentId === componentId);
   const currentComponent: ShotMunitionComponentRequest = {
     componentId,
     identificationData: {
-      denominationId: normalizeDenominationId(identificacion.denominacion),
+      ...existingCurrentComponent?.identificationData,
+      denominationId: identificacion.denominacion ?? null,
       batch: identificacion.lote ?? null,
       clientNumber: identificacion.numeroCliente ?? null,
       fuseWorkingModeId: identificacion.modoFuncionamiento ?? null,
       fuseGraduation: identificacion.graduacionEspoleta ?? null,
       fuseGraduationUnit: 'S' as TimeUnitEnum,
       loadingZone: identificacion.loadingZone ?? null,
-      quantity: identificacion.cantidad ?? null,
       observations: identificacion.observaciones ?? null,
     },
     weightData: weightData.length > 0 ? weightData : null,
     conditioningData: {
       climaticChamberId: resolveCamaraId(acondicionamiento.camara),
+      ...(acondicionamiento.temperaturaReadOnly === false
+        ? {
+            temperature: acondicionamiento.temperatura ?? null,
+            temperatureUnit: acondicionamiento.temperaturaUnit ?? null,
+          }
+        : {}),
       chamberEntryDateTime: toUtcIsoDateTime(acondicionamiento.fechaHoraEntrada),
       chamberExitDateTime: toUtcIsoDateTime(acondicionamiento.fechaHoraSalida),
       observations: acondicionamiento.observaciones ?? null,
@@ -268,12 +299,7 @@ export function mapMunitionStateToRequest(params: {
 
   const preservedComponents: ShotMunitionComponentRequest[] = existingComponents.map((c) => ({
     componentId: c.componentId,
-    identificationData: c.identificationData
-      ? {
-          ...c.identificationData,
-          denominationId: normalizeDenominationId(c.identificationData.denominationId),
-        }
-      : null,
+    identificationData: c.identificationData ? { ...c.identificationData } : null,
     weightData:
       c.weightData?.map((w) => ({
         balanceId: w.balanceId,
@@ -289,6 +315,12 @@ export function mapMunitionStateToRequest(params: {
     conditioningData: c.conditioningData
       ? {
           climaticChamberId: c.conditioningData.climaticChamberId,
+          ...('temperatureReadOnly' in c.conditioningData && c.conditioningData.temperatureReadOnly === false
+            ? {
+                temperature: c.conditioningData.temperature ?? null,
+                temperatureUnit: c.conditioningData.temperatureUnit ?? null,
+              }
+            : {}),
           chamberEntryDateTime: toUtcIsoDateTime(c.conditioningData.chamberEntryDateTime),
           chamberExitDateTime: toUtcIsoDateTime(c.conditioningData.chamberExitDateTime),
           observations: c.conditioningData.observations,

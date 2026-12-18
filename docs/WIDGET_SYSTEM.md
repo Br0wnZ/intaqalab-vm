@@ -1,5 +1,7 @@
 # Widget System Documentation
 
+> **Guía de entrada para mantenimiento:** [Guía de relevo: ejecución, widgets y estados](EXECUTION_WIDGETS_HANDOVER.md). Empieza ahí para elegir skills, seguir flujo actual y consultar límites de lifecycle. Este documento conserva catálogo y detalles de widgets; ADR-032 es fuente canónica de estados y permisos.
+
 ## 🎯 Overview
 
 Sistema centralizado de gestión de widgets para el grid de ejecución. Incluye:
@@ -112,63 +114,24 @@ models/
 
 ### Servicios & Stores
 
-Las preferencias se gestionan de forma centralizada en `ExecutionStore` (`withGeneralData`) y `ExecutionService` a través de los endpoints oficiales:
+Las preferencias se gestionan desde `ExecutionStore` (`withGeneralData`) mediante `WidgetPreferencesService` en `data-access/execution/preferences/`. `ExecutionService` queda deprecated; no usar en cambios nuevos (ADR-025). Las rutas oficiales son:
 
 - `/execution/preferences/roles/{roleName}`
 - `/execution/preferences/users/{username}`
-
-````
 
 ---
 
 ## 🚀 Quick Start
 
-### Usar WidgetId en componentes
+### Resolver componentes del grid
 
-```typescript
-import { WidgetId } from '@intaqalab/domain-trial-execution';
+`ExecutionGrid` resuelve `WidgetId` con `injectWidgetCatalog()` y renderiza mediante `NgComponentOutlet`. No añadir casos a un `@switch` manual. Para añadir un widget, ver [guía de relevo](EXECUTION_WIDGETS_HANDOVER.md#registro-de-widget-nuevo).
 
-// En el grid switch:
-@switch (widget.type) {
-  @case (WidgetId.JLT_MAO) { <inta-jlt-mao /> }
-  @case (WidgetId.EXECUTION_PREP_TECH) {
-    <inta-execution-prep-tech-widget [techProfile]="widget.techProfile" />
-  }
-}
-````
+### Preferencias del grid
 
-### Cargar preferencias guardadas
+El shell y `ExecutionPageFacade` coordinan la carga y persistencia de preferencias con `ExecutionStore` y `WidgetPreferencesService`. No copiar APIs de versiones previas (`WidgetPreferencesStore`, `loadPreferences()`, `getAllWidgets()`); comprobar interfaz actual antes de modificar preferencias.
 
-```typescript
-import { WidgetPreferencesStore } from '@intaqalab/domain-trial-execution';
-
-export class ExecutionComponent {
-  readonly preferencesStore = inject(WidgetPreferencesStore);
-
-  ngOnInit() {
-    // Cargar preferencias del backend
-    await this.preferencesStore.loadPreferences(centerId, fireTrialId);
-
-    // Acceder a widgets guardados
-    const widgets = this.preferencesStore.getAllWidgets();
-  }
-}
-```
-
-### Guardar cambios de widgets
-
-```typescript
-// Cuando el usuario reordena/añade/remueve widgets:
-await this.preferencesStore.savePreferences(
-  this.widgetStateService.placedWidgets().map((w) => ({
-    widgetId: w.type,
-    position: w.position,
-    width: w.width,
-    height: w.height,
-    techProfile: w.techProfile,
-  })),
-);
-```
+El shell/facade serializa y persiste preferencias; evita añadir una segunda ruta de guardado.
 
 ---
 
@@ -290,13 +253,9 @@ export enum WidgetId {
 },
 ```
 
-### 3. Actualizar el switch en execution-grid.ts
+### 3. Añadir componente al catálogo dinámico
 
-```typescript
-@case (WidgetId.MY_NEW_WIDGET) {
-  <inta-my-new-widget [widgetId]="widget.id" />
-}
-```
+Actualizar `execution/utils/inject-widgets.ts` con `widgetId`, clase del componente y metadatos de catálogo. `ExecutionGrid` usa `injectWidgetCatalog()` y `NgComponentOutlet`; revisar `resolveInputs()` para inputs dinámicos. No añadir `@case` manual.
 
 ### 4. Añadir traducciones
 
@@ -429,15 +388,27 @@ if (isValidWidgetId(testId)) {
 - [Widget Registry](../libs/domain/trial/execution/src/lib/execution/models/widget-registry.ts)
 - [Execution Grid Models](../libs/domain/trial/execution/src/lib/execution/models/execution-grid.models.ts)
 - [Execution Store](../libs/domain/trial/execution/src/lib/+state/execution.store.ts)
-- [Execution Service](../libs/domain/trial/execution/src/lib/services/execution.service.ts)
+- [Granular execution data-access](../libs/domain/trial/execution/src/lib/data-access/execution/)
+- [ExecutionService deprecated facade](../libs/domain/trial/execution/src/lib/services/execution.service.ts)
 
-## Patrón de diálogos de transición
+## Transiciones de estado
 
-Las transiciones de estado (pausar, interrumpir, cancelar) se ejecutan directamente realizando la petición HTTP desde el propio diálogo (ej. \`PauseExecutionDialogComponent\`).
-El diálogo se cierra solo cuando el resource HTTP pasa al estado \`resolved\`.
-Por este motivo, la fachada (\`ExecutionFacade\` o \`ExecutionStore\`) NO necesita ni debe llamar a los endpoints de transición directamente. El simple acto de confirmar el diálogo completa la operación y el store recarga el estado dinámicamente al recibir un estado \`resolved\` en sus signals internos.
+Las transiciones usan `ExecutionTransitionService` en `data-access/execution/state/`, coordinado por store/facade del shell. Después de una transición exitosa se recargan estado global y progreso de disparos. No añadir HTTP de transición al diálogo ni asumir que cerrar un diálogo recarga datos; verificar flujo vigente y ADR-032 antes de cambiarlo.
 
 ---
+
+## 🎨 Feedback de estado Calibry (ADR-033)
+
+Las salidas readonly calculadas por Calibry aplican `[intaCalibryStatus]` en su `mat-form-field`. Sin estado no hay estilo.
+
+| Estado API    | Borde           | Extra                       |
+| ------------- | --------------- | --------------------------- |
+| sin estado    | por defecto     | —                           |
+| `NO_DATA`     | gris            | —                           |
+| `PENDING`     | warning         | valor atenuado              |
+| `CALCULATING` | primary + pulso | valor atenuado, `aria-busy` |
+| `UP_TO_DATE`  | success         | —                           |
+| `ERROR`       | error           | mensaje en badge            |
 
 ## 🛑 Widgets Autónomos (Exclusión de refresco por `updatedAt`)
 
@@ -488,7 +459,7 @@ sequenceDiagram
     participant Dialog as EquipmentSelectorDialog
     participant Facade as ExecutionPageFacadeService
     participant Store as ExecutionStore (withEquipmentSelector)
-    participant API as ExecutionService (HTTP Backend)
+    participant API as granular execution data-access services
     participant Widgets as Execution Widgets
 
     User->>Dialog: Confirma asignación ("Guardar")

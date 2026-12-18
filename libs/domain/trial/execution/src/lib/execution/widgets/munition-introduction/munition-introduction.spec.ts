@@ -59,6 +59,7 @@ const mockWidgetStateService = {
 };
 
 const mockMunitionResponse: ShotMunitionResponse = {
+  calibryCalculation: { status: 'UP_TO_DATE', calculatedAt: '2026-08-21T07:55:10Z', error: null },
   munitionData: [
     {
       componentId: 'granada-01',
@@ -96,6 +97,7 @@ const mockMunitionResponse: ShotMunitionResponse = {
         chamberExitDateTime: '2026-08-21T10:30:00Z',
         temperature: 20,
         programmedTemperature: 21,
+        temperatureReadOnly: true,
         observations: 'Acond granada',
       },
     },
@@ -126,6 +128,7 @@ const mockMunitionResponse: ShotMunitionResponse = {
         chamberExitDateTime: '2026-08-21T10:30:00Z',
         temperature: 20,
         programmedTemperature: 21,
+        temperatureReadOnly: true,
         observations: 'Acond espoleta',
       },
     },
@@ -499,6 +502,8 @@ describe('MunitionIntroduction', () => {
     });
 
     expect(store.munitionIntroduction().identificacion.denominacion).toBe('den-01');
+    expect(store.munitionIntroduction().calibryCalculation?.status).toBe('UP_TO_DATE');
+    expect(store.munitionIntroduction().acondicionamiento.temperaturaReadOnly).toBe(true);
   });
 
   it('fetches shot munition data for every newly selected shot', async () => {
@@ -516,6 +521,113 @@ describe('MunitionIntroduction', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(fetchSpy).toHaveBeenNthCalledWith(1, 'trial-123', 'serie-1', VALID_SHOT_UUID);
     expect(fetchSpy).toHaveBeenNthCalledWith(2, 'trial-123', 'serie-1', VALID_SHOT_UUID_2);
+  });
+
+  it('refreshes only Calibry conditioning values when state updatedAt changes on the active tab', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const executionStateService = TestBed.inject(ExecutionStateService);
+    const shotMunitionService = TestBed.inject(ShotMunitionService);
+    const fireTrialId = 'trial-calibry-refresh';
+    const seriesId = 'series-calibry-refresh';
+    const shotId = 'shot-calibry-refresh';
+    const initialComponent = mockMunitionResponse.munitionData[0];
+    if (!initialComponent) throw new Error('Munition fixture component is missing');
+    const initialResponse: ShotMunitionResponse = {
+      ...mockMunitionResponse,
+      munitionData: [initialComponent],
+    };
+    const updatedResponse: ShotMunitionResponse = {
+      calibryCalculation: { status: 'CALCULATING' },
+      munitionData: [
+        {
+          componentId: 'f164dc7c-95b5-4527-a638-579bac4a15c6',
+          conditioningData: {
+            programmedTemperature: 26.75,
+            observations: 'Remote observation must not replace draft',
+          },
+        },
+      ],
+    };
+    const fetchSpy = vi.spyOn(shotMunitionService, 'fetchShotMunition').mockResolvedValue(updatedResponse);
+
+    store.setFireTrialId(fireTrialId);
+    store.updateMunitionIntroductionSelector({ serie: seriesId, disparo: shotId });
+    store.loadMunitionIntroductionRemoteResponse(initialResponse, 'granada-01');
+    fixture.componentInstance['selectorFormModel'].set({ serie: seriesId, disparo: shotId });
+    fixture.componentInstance['activeTab'].set('acondicionamiento');
+    fixture.detectChanges();
+
+    const conditioningTab = fixture.componentInstance.acondTab();
+    if (!conditioningTab) throw new Error('Acondicionamiento tab not rendered');
+    conditioningTab.applyData(store.munitionIntroduction().acondicionamiento);
+    conditioningTab.observacionesField.set('Unsaved local draft');
+
+    executionStateService.executionStateResource.set({
+      status: 'ACTIVE',
+      activeSeriesId: null,
+      activeShotId: null,
+      updatedAt: '2026-12-17T10:00:00Z',
+    });
+    TestBed.tick();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    executionStateService.executionStateResource.set({
+      status: 'ACTIVE',
+      activeSeriesId: null,
+      activeShotId: null,
+      updatedAt: '2026-12-17T10:01:00Z',
+    });
+    TestBed.tick();
+
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(fireTrialId, seriesId, shotId);
+      expect(store.munitionIntroduction().acondicionamiento.temperaturaCorregida).toBe(26.75);
+      expect(store.munitionIntroduction().calibryCalculation?.status).toBe('CALCULATING');
+    });
+    expect(store.munitionIntroduction().acondicionamiento.observaciones).toBe('Acond granada');
+    expect(conditioningTab.observacionesField()).toBe('Unsaved local draft');
+    expect(conditioningTab.isDirty()).toBe(true);
+    fixture.detectChanges();
+    const programmedTemperatureInput = fixture.debugElement.query(
+      By.css('input[aria-label="TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.TEMPERATURA_PROGRAMADA_LABEL"]'),
+    );
+    expect((programmedTemperatureInput.nativeElement as HTMLInputElement).value).toBe(
+      conditioningTab.temperaturaCorregidaDisplay(),
+    );
+    expect(
+      store.munitionIntroduction().remoteMunitionResponse?.munitionData[0]?.conditioningData?.programmedTemperature,
+    ).toBe(26.75);
+  });
+
+  it('does not refresh munition data for execution state changes while another tab is active', async () => {
+    const { fixture } = await renderWidget();
+    const store = TestBed.inject(ExecutionStore);
+    const executionStateService = TestBed.inject(ExecutionStateService);
+    const fetchSpy = vi.spyOn(TestBed.inject(ShotMunitionService), 'fetchShotMunition');
+
+    store.setFireTrialId('trial-inactive-tab');
+    store.updateMunitionIntroductionSelector({ serie: 'series-1', disparo: 'shot-1' });
+    fixture.componentInstance['selectorFormModel'].set({ serie: 'series-1', disparo: 'shot-1' });
+    fixture.detectChanges();
+
+    executionStateService.executionStateResource.set({
+      status: 'ACTIVE',
+      activeSeriesId: null,
+      activeShotId: null,
+      updatedAt: '2026-12-17T10:00:00Z',
+    });
+    TestBed.tick();
+    executionStateService.executionStateResource.set({
+      status: 'ACTIVE',
+      activeSeriesId: null,
+      activeShotId: null,
+      updatedAt: '2026-12-17T10:01:00Z',
+    });
+    TestBed.tick();
+
+    expect(fixture.componentInstance['activeTab']()).toBe('identificacion');
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('fills missing batch from available warehouse stock matching denomination', async () => {
@@ -789,7 +901,7 @@ describe('MunitionIntroduction', () => {
     expect(fixture.componentInstance.formState().touched).toBe(false);
   });
 
-  it('updates component and denomination options based on selected series planning configurations', async () => {
+  it('uses Planning for component options but execution GET for identification values', async () => {
     const { fixture } = await renderWidget();
     const execService = TestBed.inject(ShotMunitionService);
     const store = TestBed.inject(ExecutionStore);
@@ -865,7 +977,7 @@ describe('MunitionIntroduction', () => {
         .forEach((r) => r.flush({ items: flushData.denominations }));
     }
 
-    // 1. Select Serie Inicial: displays 2 components and patches initial component (Disparo Organizado)
+    // 1. Select initial series: Planning supplies component labels and categories only.
     fixture.componentInstance.onSerieSelected('serie-inicial');
 
     for (let i = 0; i < 4; i++) {
@@ -880,17 +992,17 @@ describe('MunitionIntroduction', () => {
     ]);
 
     expect(fixture.componentInstance.identTab()?.identFormModel().componente).toBe('type-do');
-    expect(fixture.componentInstance.identTab()?.identFormModel().denominacion).toBe('denom-do');
-    expect(fixture.componentInstance.identTab()?.identFormModel().lote).toBe('LOT-DO-001');
-    expect(fixture.componentInstance.identTab()?.numeroClienteField()).toBe('DO-001');
+    expect(fixture.componentInstance.identTab()?.identFormModel().denominacion).toBeNull();
+    expect(fixture.componentInstance.identTab()?.identFormModel().lote).toBeNull();
+    expect(fixture.componentInstance.identTab()?.numeroClienteField()).toBeNull();
 
-    // 2. Change component to Espoleta: patches denomination, lote and clientNumber for Espoleta
+    // 2. Changing component does not seed identification fields from Planning.
     fixture.componentInstance.onComponentChange('type-esp');
 
     expect(fixture.componentInstance.identTab()?.identFormModel().componente).toBe('type-esp');
-    expect(fixture.componentInstance.identTab()?.identFormModel().denominacion).toBe('denom-esp');
-    expect(fixture.componentInstance.identTab()?.identFormModel().lote).toBe('LOT-ESP-002');
-    expect(fixture.componentInstance.identTab()?.numeroClienteField()).toBe('34');
+    expect(fixture.componentInstance.identTab()?.identFormModel().denominacion).toBeNull();
+    expect(fixture.componentInstance.identTab()?.identFormModel().lote).toBeNull();
+    expect(fixture.componentInstance.identTab()?.numeroClienteField()).toBeNull();
 
     store.loadMunitionIntroductionRemoteResponse(
       {
@@ -908,7 +1020,7 @@ describe('MunitionIntroduction', () => {
     fixture.componentInstance.onComponentChange('type-esp');
     expect(fixture.componentInstance.identTab()?.numeroClienteField()).toBe('2345');
 
-    // 3. Select Serie Aseguramiento: displays only Granada mortero and patches its data
+    // 3. Select assurance series: Planning still scopes the available components.
     fixture.componentInstance.onSerieSelected('serie-aseguramiento');
 
     for (let i = 0; i < 4; i++) {
@@ -920,9 +1032,9 @@ describe('MunitionIntroduction', () => {
     expect(fixture.componentInstance['componenteOptions']()[0].label).toBe('Granada mortero');
 
     expect(fixture.componentInstance.identTab()?.identFormModel().componente).toBe('type-gm');
-    expect(fixture.componentInstance.identTab()?.identFormModel().denominacion).toBe('denom-gm');
-    expect(fixture.componentInstance.identTab()?.identFormModel().lote).toBe('LOT-GM-003');
-    expect(fixture.componentInstance.identTab()?.numeroClienteField()).toBe('GM-001');
+    expect(fixture.componentInstance.identTab()?.identFormModel().denominacion).toBeNull();
+    expect(fixture.componentInstance.identTab()?.identFormModel().lote).toBeNull();
+    expect(fixture.componentInstance.identTab()?.numeroClienteField()).toBeNull();
   });
 
   it('loads and displays all denominations for component when planning specifies component without denomination', async () => {
@@ -1128,7 +1240,7 @@ describe('MunitionIntroduction', () => {
     expect(el).not.toHaveTextContent('TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.GRADUACION_ESPOLETA_LABEL');
   });
 
-  it('recovers modo funcionamiento and graduacion de espoleta from planning conditions and disables them for espoleta', async () => {
+  it('hydrates fuse identification from execution GET instead of planning conditions', async () => {
     const mockConditionsService = {
       conditionsResource: {
         value: signal({
@@ -1154,6 +1266,19 @@ describe('MunitionIntroduction', () => {
       { provide: PlanningConditionsService, useValue: mockConditionsService },
     ]);
 
+    const store = TestBed.inject(ExecutionStore);
+    store.updateMunitionIntroductionSelector({ serie: 'calentamiento', disparo: 'disparo-1' });
+    store.loadMunitionIntroductionRemoteResponse(
+      {
+        munitionData: [
+          {
+            componentId: 'espoleta-01',
+            identificationData: { fuseWorkingModeId: 'execution-mode', fuseGraduation: 6.5 },
+          },
+        ],
+      },
+      'espoleta-01',
+    );
     fixture.componentInstance.onSerieSelected('calentamiento');
     fixture.componentInstance.onDisparoSelected('disparo-1');
     fixture.componentInstance.onComponentChange('espoleta-01');
@@ -1161,12 +1286,10 @@ describe('MunitionIntroduction', () => {
 
     const identTab = fixture.componentInstance.identTab();
     expect(identTab?.isEspoleta()).toBe(true);
-    expect(identTab?.plannedModoFuncionamiento()).toBe('tiempo');
-    expect(identTab?.plannedGraduacionEspoleta()).toBe(7.25);
-    expect(identTab?.isModoFuncionamientoDisabled()).toBe(true);
-    expect(identTab?.isGraduacionEspoletaDisabled()).toBe(true);
-    expect(identTab?.identFormModel().modoFuncionamiento).toBe('tiempo');
-    expect(identTab?.graduacionEspoletaField()).toEqual({ value: '7.25', unit: 's' });
+    expect(identTab?.plannedModoFuncionamiento()).toBeNull();
+    expect(identTab?.plannedGraduacionEspoleta()).toBeNull();
+    expect(identTab?.identFormModel().modoFuncionamiento).toBe('execution-mode');
+    expect(identTab?.graduacionEspoletaField()).toEqual({ value: '6.5', unit: 's' });
   });
 
   it('waits for real shot UUIDs before loading munition and does not call with mocked shot ID', async () => {

@@ -6,7 +6,7 @@ export interface CalibryCalculation {
   error: { code: string; message: string } | null;
 }
 
-export type CalibryProcedure = 'CET_SEG_VEL' | 'CET_MAO' | 'CET_PRES_MAN';
+export type CalibryProcedure = 'CET_SEG_VEL' | 'CET_MAO' | 'CET_PRES_MAN' | 'CET_ACON_MUNI';
 
 export interface CalibryProcedureCalculation extends CalibryCalculation {
   procedure: CalibryProcedure;
@@ -53,7 +53,9 @@ export function recalculateCalibryCalculation(
   if (procedure && trialCalculations.get(procedure)?.status === 'CALCULATING') {
     return Promise.reject(new CalibryCalculationConflict());
   }
-  const procedures: CalibryProcedure[] = procedure ? [procedure] : ['CET_SEG_VEL', 'CET_MAO'];
+  const procedures: CalibryProcedure[] = procedure
+    ? [procedure]
+    : ['CET_SEG_VEL', 'CET_MAO', 'CET_PRES_MAN', 'CET_ACON_MUNI'];
   return Promise.all(
     procedures.map(async (selectedProcedure): Promise<CalibryProcedureCalculation> => {
       const previous = trialCalculations.get(selectedProcedure);

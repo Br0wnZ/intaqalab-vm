@@ -1,11 +1,24 @@
 ---
 name: execution-domain-expert
-version: 1.5.7
-last-updated: 2026-12-15
+version: 1.6.2
+last-updated: 2026-12-18
 description: Expert in the INTAQALAB execution domain, widgets, shot selectors, stores, API integration, and lifecycle.
 ---
 
 # 🎯 Execution Domain Expert
+
+## Skill Routing for Execution Work
+
+Use this skill as domain entry point for questions or changes involving trial execution, widgets, selectors, lifecycle, shot locks, readiness, or execution state. Start with [`docs/EXECUTION_WIDGETS_HANDOVER.md`](../../../docs/EXECUTION_WIDGETS_HANDOVER.md) for current architecture and task routing.
+
+- Widget GET/PUT, mapper, tabs, dirty tracking, persistence, mocks → pair with `widget-service-integration`.
+- Store composition → add `signalstore-expert`; GET/mutation service contract → add `signal-trigger-pattern`.
+- Template/layout/a11y → add `ui-design-engineer`; remote loading/error/success → also add `view-state-pattern`.
+- Status or editability → read ADR-032 before changing code; use `angular-testing-expert` for capability/lock matrices.
+- Planning/warehouse per shot → follow ADR-017/019 and shared helpers; add `planning-specialist` only when Planning contract/read layer changes.
+- Numeric, translation, chart, dialog, mock, or OpenAPI work → add `numeric-input-constraints`, `i18n-expert`, `chartjs-expert`, `dialog-patterns`, `mock-server-expert`, or `swagger-api-architect` only when that surface is touched.
+
+Do not make user specify implementation details already discoverable from neighboring widgets, OpenAPI, ADRs, and tests. Ask only for unresolved product behavior or API-contract ambiguity.
 
 > **Mandatory Golden Path:** ALWAYS read `libs/domain/master-data/README.md` before writing code.
 > Every implementation must follow the approved patterns documented there.
@@ -21,7 +34,7 @@ description: Expert in the INTAQALAB execution domain, widgets, shot selectors, 
 - For unit labels and selectors, use `MEASURE_UNIT_LABELS` and specific subtypes (`WeightUnitEnum`, `PressureUnitEnum`, `DistanceUnitEnum`, `TimeUnitEnum`, etc.) from the shared models package.
 - **Strict Typing (Zero `any`):** 🚫 **PROHIBITED:** using `any` (e.g. `as any`, `: any`, `any[]`). All payload types, response types, store slices, mappers, and unit transformations MUST use explicit TypeScript types and enums from `@intaqalab/models` or local models.
 - **Forbidden Non-Null Assertions (Zero `!`):** 🚫 **PROHIBITED:** using non-null assertions (`!`, `@typescript-eslint/no-non-null-assertion`). In data mapping or store features, use `flatMap()` or explicit type guards. Never use `resource.value()!`.
-- **CQS, Mutations & Service Decomposition (ADR-020, ADR-025):** ⚡ **MANDATORY.** All mutations in domain data-access services (e.g. `ShotArmamentService`, `ShotVelocitiesService`, `ShotMunitionService`, `ShotJltDataService`, etc.) MUST use `HttpClient` with `firstValueFrom(this.#http.put(...))` returning native `Promise<T>`. Prohibited using `httpResource` for mutations. Rapid sequential saves in `saveAllDirtyForms()` require isolated Promises to prevent request cancellations. `ExecutionService` is `@deprecated` (0 production consumers in execution lib); injecting it or adding new methods to it is 🚫 **PROHIBITED**.
+- **CQS, Mutations & Service Decomposition (ADR-020, ADR-025):** ⚡ **MANDATORY.** All mutations in domain data-access services (e.g. `ShotArmamentService`, `ShotVelocitiesService`, `ShotMunitionService`, `ShotJltDataService`, etc.) MUST use `HttpClient` with `firstValueFrom(this.#http.put(...))` returning native `Promise<T>`. Prohibited using `httpResource` for mutations. `saveAllDirtyForms()` starts dirty-widget saves concurrently; each needs an independent Promise so one write cannot cancel another. `ExecutionService` is `@deprecated` (0 production consumers in execution lib); injecting it or adding new methods to it is 🚫 **PROHIBITED**.
 
 ### Root Directory Structure
 
@@ -186,6 +199,14 @@ All Execution Grid widgets extend `BaseFormWidgetComponent`:
     ```
 
 ---
+
+## 🎨 Calibry Calculation Status Feedback (ADR-033) — Mandatory
+
+- Readonly outputs fed by Calibry (`Presión`, `Altura media`, etc.) MUST apply `[intaCalibryStatus]="calibryStatus()"` on their `mat-form-field` (`execution/directives/calibry-status-field.directive.ts`). Widget exposes only `calibryStatus = computed(() => store.<feature>().calibryCalculation?.status)`.
+- No status (calculation not started) ⇒ no `data-calibry-state` ⇒ default Material style. Never invent a status.
+- Colors live only in `libs/shared/theme/src/lib/_utilities.scss`; never per-widget class switches for borders.
+- Calibry status is orthogonal to ADR-032 (`TrialStatus`, `ExecutionStatus`, shot progress).
+- Partial refresh (GET `/state`, only when `updatedAt` changes) must not reset `calibryCalculation` to `undefined`.
 
 ## 🧪 Testing Guidelines (Vitest + ATL)
 

@@ -210,7 +210,7 @@ export const TAG_CONFIGS: TagConfig[] = [
     allowedRoles: [...ADMIN_ROLES, ...MUNITIONS_ROLES],
     fields: [
       { key: 'camara', label: 'Cámara', sourceCategoryId: EquipmentTypeEnum.CLIMATIC_CHAMBER, type: 'select' },
-      { key: 'municion', label: 'Munición', sourceCategoryId: 'municion', type: 'select' },
+      { key: 'municion', label: 'Munición', sourceCategoryId: EquipmentTypeEnum.MUNITION, type: 'select' },
     ],
   },
   {
@@ -242,8 +242,10 @@ export function apiToDialogFormat(apiGroups: EquipmentMeasurementGroupApi[]): Eq
         apiGroup.measurementGroup === EquipmentMagnitudeTagEnum.VIDEO_C
           ? sel.measureId
           : sel.magnitude) ?? null,
-      ...(apiGroup.measurementGroup === EquipmentMagnitudeTagEnum.PESOS &&
-      sel.categoryId === EquipmentTypeEnum.BALANCE &&
+      ...(((apiGroup.measurementGroup === EquipmentMagnitudeTagEnum.PESOS &&
+        sel.categoryId === EquipmentTypeEnum.BALANCE) ||
+        (apiGroup.measurementGroup === EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO &&
+          sel.categoryId === EquipmentTypeEnum.CLIMATIC_CHAMBER)) &&
       sel.munitionDenominationId !== undefined
         ? { munitionDenominationId: sel.munitionDenominationId }
         : {}),
@@ -299,9 +301,11 @@ export function hydrateFromInitialEquipments(
         rows.push(rowData);
       }
       rowData.fieldValues[field.key] = selection.itemId;
+      const supportsMunitionDenomination =
+        (group.id === EquipmentMagnitudeTagEnum.PESOS && field.key === 'balanza') ||
+        (group.id === EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO && field.key === 'camara');
       if (
-        group.id === EquipmentMagnitudeTagEnum.PESOS &&
-        field.key === 'balanza' &&
+        supportsMunitionDenomination &&
         selection.munitionDenominationId !== null &&
         selection.munitionDenominationId !== undefined
       ) {
@@ -347,7 +351,12 @@ export function dialogStatesToApiFormat(tagStates: Record<string, TagTableState>
     for (const row of state.rows) {
       for (const field of tag.fields) {
         if (field.type !== 'select' || !field.sourceCategoryId) continue;
-        if (tagId === EquipmentMagnitudeTagEnum.PESOS && field.key === 'municion') continue;
+        if (
+          (tagId === EquipmentMagnitudeTagEnum.PESOS || tagId === EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO) &&
+          field.key === 'municion'
+        ) {
+          continue;
+        }
 
         const itemId = row.fieldValues[field.key];
         if (!itemId) continue;
@@ -358,7 +367,8 @@ export function dialogStatesToApiFormat(tagStates: Record<string, TagTableState>
         selections.push({
           itemId,
           categoryId: sourceCategoryId,
-          ...(tagId === EquipmentMagnitudeTagEnum.PESOS && field.key === 'balanza'
+          ...((tagId === EquipmentMagnitudeTagEnum.PESOS && field.key === 'balanza') ||
+          (tagId === EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO && field.key === 'camara')
             ? {
                 ...(row.fieldValues['magnitud']
                   ? { magnitude: row.fieldValues['magnitud'] as EquipmentMeasureMagnitude }

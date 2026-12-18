@@ -5,8 +5,10 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { isDesEnvironment } from '@intaqalab/config';
+import { Role, injectCurrentUserRole } from '@intaqalab/core';
 import { IntaIconComponent } from '@intaqalab/ui';
-import { createDirtyTracker } from '@intaqalab/utils';
+import { LOCALE_SIGNAL, LocaleDecimalInputDirective, createDirtyTracker, formatPreciseNumber } from '@intaqalab/utils';
 import { TranslatePipe } from '@ngx-translate/core';
 
 import {
@@ -14,10 +16,12 @@ import {
   type MunitionIntroAcondicionamientoState,
   type MunitionIntroCamaraOption,
 } from '../../../../+state/execution.store';
+import { ShotMunitionService } from '../../../../data-access';
+import { CalibryStatusField } from '../../../../execution/directives/calibry-status-field.directive';
 import { EquipmentTypeEnum } from '../../../models';
 import { injectClimaticChamberEquipments } from '../inject-climatic-chamber-equipments';
 import type { AcondFormModel } from '../munition-introduction';
-import { toDateTimeLocalInput } from '../munition-introduction.mapper';
+import { mapShotMunitionResponseToLocalComponentIds, toDateTimeLocalInput } from '../munition-introduction.mapper';
 
 @Component({
   selector: 'inta-munition-acondicionamiento-tab',
@@ -30,6 +34,8 @@ import { toDateTimeLocalInput } from '../munition-introduction.mapper';
     MatSelectModule,
     TranslatePipe,
     IntaIconComponent,
+    LocaleDecimalInputDirective,
+    CalibryStatusField,
   ],
   template: `
     <div class="flex-1 grid grid-cols-2 lg:grid-cols-5 gap-x-2 gap-y-4 min-h-0 content-start">
@@ -86,9 +92,15 @@ import { toDateTimeLocalInput } from '../munition-introduction.mapper';
         </span>
         <div class="flex h-[44px] rounded-lg border border-slate-200 overflow-hidden">
           <div class="flex-1 flex items-center px-3 bg-white">
-            <span class="text-sm font-semibold text-green-600 tabular-nums">
-              {{ temperaturaFromCamara() ?? '—' }}
-            </span>
+            <input
+              placeholder="—"
+              libLocalDecimal
+              class="w-full bg-transparent text-sm font-semibold text-green-600 tabular-nums outline-none"
+              [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.TEMPERATURA_LABEL' | translate"
+              [decimalValue]="temperaturaFromCamara()"
+              [readonly]="!temperaturaEditable()"
+              (decimalValueChange)="temperaturaField.set($event)"
+            />
           </div>
           <div
             class="flex items-center gap-0.5 px-2 border-l border-slate-200 bg-slate-50 text-xs font-medium text-slate-600 min-w-[52px] justify-center"
@@ -115,23 +127,39 @@ import { toDateTimeLocalInput } from '../munition-introduction.mapper';
       <!-- Row 2 -->
 
       <!-- Temperatura programada -->
-      <div class="flex flex-col gap-1 self-end">
-        <span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-          {{ 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.TEMPERATURA_PROGRAMADA_LABEL' | translate }}
-        </span>
-        <div class="flex h-[44px] rounded-lg border border-slate-200 overflow-hidden">
-          <div class="flex-1 flex items-center px-3 bg-white">
-            <span class="text-sm font-semibold text-slate-700 tabular-nums">
-              {{ temperaturaCorregidaDisplay() ?? '—' }}
-            </span>
-          </div>
-          <div
-            class="flex items-center gap-0.5 px-2 border-l border-slate-200 bg-slate-50 text-xs font-medium text-slate-600 min-w-[52px] justify-center"
+      <div class="flex min-w-0 items-center gap-1 self-end">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="min-w-0 flex-1"
+          [intaCalibryStatus]="calibryStatus()"
+        >
+          <mat-label>
+            {{ 'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.TEMPERATURA_PROGRAMADA_LABEL' | translate }}
+          </mat-label>
+          <input
+            id="munition-conditioning-programmed-temperature"
+            matInput
+            readonly
+            class="!px-2 !font-semibold tabular-nums"
+            [value]="temperaturaCorregidaDisplay() ?? '—'"
+            [placeholder]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.TEMPERATURA_PROGRAMADA_LABEL' | translate"
+            [attr.aria-label]="'TRIAL_EXECUTION.WIDGETS.MUNITION_INTRODUCTION.TEMPERATURA_PROGRAMADA_LABEL' | translate"
+          />
+          <span matSuffix class="mr-2 text-xs font-medium text-slate-600">°C</span>
+        </mat-form-field>
+        @if (canShowCalibryControls()) {
+          <button
+            mat-icon-button
+            type="button"
+            class="shrink-0"
+            [attr.aria-label]="calibryActionLabelKey() | translate"
+            [disabled]="isRecalculatingCalibry() || !canRecalculateCalibry() || isDirty()"
+            (click)="recalculateCalibryCalculation()"
           >
-            °C
-            <mat-icon class="!text-[14px] !w-[14px] !h-[14px]">expand_more</mat-icon>
-          </div>
-        </div>
+            <mat-icon [class.animate-spin]="isRecalculatingCalibry()">sync</mat-icon>
+          </button>
+        }
       </div>
 
       <!-- Vacío -->
@@ -193,6 +221,10 @@ import { toDateTimeLocalInput } from '../munition-introduction.mapper';
 })
 export class MunitionAcondicionamientoTabComponent {
   readonly #store = inject(ExecutionStore);
+  readonly #shotMunitionService = inject(ShotMunitionService);
+  readonly #locale = inject(LOCALE_SIGNAL);
+  readonly #userRoles = injectCurrentUserRole();
+  readonly #isDesEnvironment = isDesEnvironment();
 
   readonly componentChange = output<string>();
 
@@ -211,6 +243,7 @@ export class MunitionAcondicionamientoTabComponent {
   readonly fechaHoraSalidaField = signal<string | null>(
     toDateTimeLocalInput(this.#store.munitionIntroduction().acondicionamiento.fechaHoraSalida),
   );
+  readonly temperaturaField = signal<number | null>(this.#store.munitionIntroduction().acondicionamiento.temperatura);
 
   // ── Dirty por valor: revertir un campo a su valor guardado vuelve a limpiar el formulario ──
   readonly #dirtyTracker = createDirtyTracker(() => ({
@@ -219,9 +252,33 @@ export class MunitionAcondicionamientoTabComponent {
     observaciones: this.observacionesField(),
     fechaHoraEntrada: this.fechaHoraEntradaField(),
     fechaHoraSalida: this.fechaHoraSalidaField(),
+    temperatura: this.temperaturaField(),
   }));
 
   readonly isDirty = this.#dirtyTracker.isDirty;
+
+  readonly canShowCalibryControls = computed(
+    () => this.#isDesEnvironment && this.#userRoles().includes(Role.INTAQALAB_ADMIN),
+  );
+  readonly canRecalculateCalibry = computed(() => {
+    const munitionIntroduction = this.#store.munitionIntroduction();
+    return (
+      this.canShowCalibryControls() &&
+      !this.#store.isTrialReadOnly() &&
+      Boolean(this.#store.fireTrialId() && munitionIntroduction.serie && munitionIntroduction.disparo)
+    );
+  });
+  readonly #calibryRequest = computed(() => {
+    const request = this.#store.calibryRequests().CET_ACON_MUNI;
+    return request.fireTrialId === this.#store.fireTrialId() ? request : null;
+  });
+  readonly calibryStatus = computed(() => this.#store.munitionIntroduction().calibryCalculation?.status ?? null);
+  readonly isRecalculatingCalibry = computed(() => this.#calibryRequest()?.isRecalculating ?? false);
+  readonly calibryActionLabelKey = computed(() =>
+    this.isRecalculatingCalibry()
+      ? 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RECALCULATING_CALIBRY'
+      : 'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.RECALCULATE_CALIBRY',
+  );
 
   readonly isValid = computed(() => this.acondForm().valid());
 
@@ -230,11 +287,19 @@ export class MunitionAcondicionamientoTabComponent {
     return serie ? [serie] : [];
   });
 
-  readonly plannedComponenteOptions = input<Array<{ value: string; label: string; category?: string }>>([]);
+  readonly plannedComponenteOptions = input<
+    Array<{ value: string; label: string; category?: string; componentId?: string }>
+  >([]);
 
-  readonly componenteOptions = computed(() => {
+  readonly componenteOptions = computed<
+    Array<{ value: string; label: string; category?: string; componentId?: string }>
+  >(() => {
     const fromInput = this.plannedComponenteOptions();
-    return fromInput.length > 0 ? fromInput : this.#store.munitionIntroduction().componenteOptions;
+    return fromInput.length > 0
+      ? fromInput
+      : this.#store
+          .munitionIntroduction()
+          .componenteOptions.map(({ value, label, category }) => ({ value, label, category }));
   });
   readonly camaraOptions = computed<MunitionIntroCamaraOption[]>(() => {
     const chamberOptions = this.#climaticChambers.options();
@@ -269,10 +334,17 @@ export class MunitionAcondicionamientoTabComponent {
 
   readonly temperaturaCorregidaDisplay = computed(() => {
     const t = this.#store.munitionIntroduction().acondicionamiento.temperaturaCorregida;
-    return t !== null ? t.toString() : null;
+    return t !== null ? formatPreciseNumber(t, this.#locale()) : null;
   });
 
+  readonly temperaturaEditable = computed(
+    () => this.#store.munitionIntroduction().acondicionamiento.temperaturaReadOnly === false,
+  );
+
   readonly temperaturaFromCamara = computed(() => {
+    const conditioning = this.#store.munitionIntroduction().acondicionamiento;
+    if (conditioning.temperaturaReadOnly !== null) return this.temperaturaField();
+
     const camara = this.acondFormModel().camara;
     return this.camaraOptions().find((c) => c.value === camara)?.temperatura ?? null;
   });
@@ -294,6 +366,47 @@ export class MunitionAcondicionamientoTabComponent {
       .padStart(2, '0');
     return `${h}:${m}:${s}`;
   });
+
+  async recalculateCalibryCalculation(): Promise<void> {
+    const fireTrialId = this.#store.fireTrialId();
+    const { serie, disparo, selectedComponentId } = this.#store.munitionIntroduction();
+    if (!fireTrialId || !serie || !disparo || !this.canRecalculateCalibry() || this.isDirty()) return;
+
+    try {
+      const calculation = await this.#store.recalculateCalibryCalculation(fireTrialId, 'CET_ACON_MUNI');
+      if (
+        !calculation ||
+        calculation.status !== 'UP_TO_DATE' ||
+        this.#store.fireTrialId() !== fireTrialId ||
+        this.#store.munitionIntroduction().serie !== serie ||
+        this.#store.munitionIntroduction().disparo !== disparo ||
+        this.isDirty()
+      ) {
+        return;
+      }
+
+      const response = await this.#shotMunitionService.fetchShotMunition(fireTrialId, serie, disparo);
+      if (
+        this.#store.fireTrialId() !== fireTrialId ||
+        this.#store.munitionIntroduction().serie !== serie ||
+        this.#store.munitionIntroduction().disparo !== disparo ||
+        this.isDirty()
+      ) {
+        return;
+      }
+
+      const selectedComponentOption = this.componenteOptions().find((option) => option.value === selectedComponentId);
+      const localResponse = mapShotMunitionResponseToLocalComponentIds(response, this.componenteOptions());
+      this.#store.patchMunitionIntroductionCalibryRefresh(
+        localResponse,
+        selectedComponentId,
+        selectedComponentOption?.componentId,
+      );
+      this.applyData(this.#store.munitionIntroduction().acondicionamiento);
+    } catch (error) {
+      console.error('Failed to recalculate munition conditioning with Calibry', error);
+    }
+  }
 
   captureFechaHoraEntrada(): void {
     this.fechaHoraEntradaField.set(toDateTimeLocalInput(new Date()));
@@ -322,6 +435,9 @@ export class MunitionAcondicionamientoTabComponent {
       componente,
       fechaHoraEntrada: this.fechaHoraEntradaField(),
       fechaHoraSalida: this.fechaHoraSalidaField(),
+      temperatura: this.temperaturaField(),
+      temperaturaUnit: this.#store.munitionIntroduction().acondicionamiento.temperaturaUnit,
+      temperaturaReadOnly: this.#store.munitionIntroduction().acondicionamiento.temperaturaReadOnly,
       observaciones: this.observacionesField(),
     };
   }
@@ -341,6 +457,7 @@ export class MunitionAcondicionamientoTabComponent {
     this.observacionesField.set(data.observaciones ?? null);
     this.fechaHoraEntradaField.set(toDateTimeLocalInput(data.fechaHoraEntrada));
     this.fechaHoraSalidaField.set(toDateTimeLocalInput(data.fechaHoraSalida));
+    this.temperaturaField.set(data.temperatura ?? null);
     this.#dirtyTracker.syncSnapshot();
   }
 
@@ -359,6 +476,7 @@ export class MunitionAcondicionamientoTabComponent {
     this.observacionesField.set(stored.observaciones);
     this.fechaHoraEntradaField.set(toDateTimeLocalInput(stored.fechaHoraEntrada));
     this.fechaHoraSalidaField.set(toDateTimeLocalInput(stored.fechaHoraSalida));
+    this.temperaturaField.set(stored.temperatura);
     this.#dirtyTracker.syncSnapshot();
   }
 

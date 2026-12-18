@@ -1,4 +1,10 @@
-import type { CadenceUnitEnum, DistanceUnitEnum, PressureUnitEnum, SpeedUnitEnum } from '@intaqalab/models';
+import type {
+  CadenceUnitEnum,
+  DistanceUnitEnum,
+  PressureUnitEnum,
+  SpeedUnitEnum,
+  TemperatureUnitEnum,
+} from '@intaqalab/models';
 
 import type {
   CalibryCalculation,
@@ -969,6 +975,8 @@ export interface MunitionIntroAcondicionamientoState {
   fechaHoraEntrada: string | null;
   fechaHoraSalida: string | null;
   temperatura: number | null;
+  temperaturaUnit: TemperatureUnitEnum | null;
+  temperaturaReadOnly: boolean | null;
   temperaturaCorregida: number | null;
   observaciones: string | null;
 }
@@ -982,6 +990,7 @@ export interface MunitionIntroductionState {
   selectedComponentId: string | null;
   /** Pristine remote response received from the GET call (or updated after successful PUT) */
   remoteMunitionResponse: ShotMunitionResponse | null;
+  calibryCalculation: CalibryCalculation | null;
   identificacion: MunitionIntroIdentificationState;
   /** Active balance weight state (currently selected balance). */
   weight: MunitionIntroWeightState;

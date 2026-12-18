@@ -1,7 +1,7 @@
 ---
 name: ui-design-engineer
-version: 1.1.5
-last-updated: 2026-12-15
+version: 1.2.1
+last-updated: 2026-12-18
 description: Pixel-perfect UI Specialist for Intaqalab. Use when building visual components, layouts, and Execution Grid widgets following the Design System, inline TailwindCSS, Angular Material, and Accessibility (a11y) standards.
 argument-hint: "E.g. 'Create the munitions listing screen', 'Generate the card component', or 'Create a new widget for the execution grid'."
 user-invocable: true
@@ -78,16 +78,24 @@ Every smart component or view loading remote data MUST implement 3 explicit stat
 
 ---
 
+## 🎨 Status Feedback on Readonly Outputs (ADR-033)
+
+- Use `[intaCalibryStatus]` on `mat-form-field` for Calibry-driven outputs: border color via `data-calibry-state` and M3 tokens `--mat-form-field-outlined-*`, defined only in `libs/shared/theme/src/lib/_utilities.scss` (no component SCSS).
+- Never color-only: keep a text status badge (`role="status"`). `aria-busy` while calculating; disable animation under `prefers-reduced-motion`.
+- Tokens: `--inta-warning`, `--inta-button`, `--inta-success`, `--inta-error`.
+
 ## 🧩 Execution Grid Widgets
+
+For execution-domain rules and skill routing, start with [`docs/EXECUTION_WIDGETS_HANDOVER.md`](../../../docs/EXECUTION_WIDGETS_HANDOVER.md) and `execution-domain-expert`. This skill owns visual structure/accessibility, not lifecycle policy.
 
 When building a widget for the **Trial Execution Grid**, follow these architectural rules:
 
 ### Data Architecture (Store as Source of Truth)
 
-1. **Step A**: In `execution.store.ts`, export the `<WidgetName>State` interface, add it to `ExecutionState` and `initialState`, and implement computed signals and mutation methods.
-2. **Step B**: The component extends `BaseFormWidgetComponent`. **All data comes from `ExecutionStore` via `computed()`**. Never use local `input()` signals for domain state.
-3. **Automatic Registration & Lifecycle:** `BaseFormWidgetComponent` automatically registers and unregisters instances with `WidgetStateService`. This allows the parent shell (`execution.ts`) to execute `WidgetStateService.saveAllDirtyForms()`, triggering `saveForm()` across all dirty widget instances concurrently (`Promise.all`).
-4. **Step C**: The Signal Form initializes with the store value. Implement `formState`, `resetForm()`, and `saveForm()`. In `saveForm()`, update the store and trigger HTTP mutations using the dedicated domain service (e.g. `Shot<Family>Service`) from `data-access`. **NEVER inject `ExecutionService`** (ADR-025).
+1. Reuse an existing `ExecutionStore` feature or add state only when data is shared, persisted, or consumed outside one view. Keep ephemeral presentation state local; keep API access in granular domain services.
+2. Form widgets normally extend `BaseFormWidgetComponent`. Domain state flows through `ExecutionStore` and exposed `computed()` signals; child presentational tabs receive options/state via `input()`.
+3. **Automatic Registration & Lifecycle:** `BaseFormWidgetComponent` registers/unregisters instances with `WidgetStateService`. Shell invokes `saveAllDirtyForms()` for dirty widgets concurrently (`Promise.all`).
+4. Implement `formState`, `resetForm()`, and `saveForm()` where widget implements `FormWidget`. Persist through dedicated `data-access` service and await mutation. **NEVER inject `ExecutionService`** (ADR-025).
 5. The widget **MUST NOT contain its own save button or dirty status badge**; this is handled exclusively by the parent shell (`execution.ts`).
 
 **Execution lifecycle and permissions (mandatory):** Consult [ADR-032](../../../docs/adrs/032-trial-execution-lifecycle.md) before displaying or branching on execution status. Keep global `TrialStatus` separate from runtime state and per-shot progress. Derive editability from `resolveTrialExecutionCapabilities` plus shot-level lock helpers. `executionCapabilities().isReadOnly` overrides shot locks for every widget, regardless of shot selection; block editing and saves, but keep explicitly permitted browse selectors available. Do not infer read-only behavior or duplicate status allow-lists in UI.

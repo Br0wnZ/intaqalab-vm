@@ -24,7 +24,7 @@ describe('Calibry execution routes', () => {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   });
 
-  it.each(['CET_SEG_VEL', 'CET_MAO', 'CET_PRES_MAN'] as const)(
+  it.each(['CET_SEG_VEL', 'CET_MAO', 'CET_PRES_MAN', 'CET_ACON_MUNI'] as const)(
     'returns a one-element array for procedure %s',
     async (procedure) => {
       const response = await fetch(
@@ -58,6 +58,8 @@ describe('Calibry execution routes', () => {
     expect(await response.json()).toMatchObject([
       { procedure: 'CET_SEG_VEL', status: 'UP_TO_DATE' },
       { procedure: 'CET_MAO', status: 'UP_TO_DATE' },
+      { procedure: 'CET_PRES_MAN', status: 'UP_TO_DATE' },
+      { procedure: 'CET_ACON_MUNI', status: 'UP_TO_DATE' },
     ]);
   });
 

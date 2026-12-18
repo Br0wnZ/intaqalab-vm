@@ -29,7 +29,7 @@ import { IntaIconComponent } from '@intaqalab/ui';
 import { TranslatePipe } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
-import { ExecutionStore, type MunitionIntroIdentificationState } from '../../../+state/execution.store';
+import { ExecutionStore } from '../../../+state/execution.store';
 import { ShotMunitionService, injectShotMunitionComponents } from '../../../data-access';
 import { ReadonlyContentDirective } from '../../directives/readonly-content.directive';
 import type { ShotMunitionResponse } from '../../models';
@@ -48,7 +48,9 @@ import {
   buildDisparoOptions,
   mapMunitionStateToRequest,
   mapPlanningSeriesToOptions,
+  mapShotMunitionResponseToLocalComponentIds,
   resolveCamaraId,
+  resolveMunitionRequestComponentId,
 } from './munition-introduction.mapper';
 import { MunitionAcondicionamientoTabComponent } from './tabs/acondicionamiento-tab.component';
 import { MunitionIdentificacionTabComponent } from './tabs/identificacion-tab.component';
@@ -216,7 +218,6 @@ export interface AcondFormModel {
           [hasShotSelection]="!!selectorFormModel().serie && !!selectorFormModel().disparo"
           [trialNumber]="trialNumber()"
           [modoFuncionamientoOptions]="modoFuncionamientoOptions()"
-          [shotConditions]="currentShotConditions()"
           (componentChange)="onComponentChange($event)"
           (denominationChange)="onDenominationSelected()"
         />
@@ -250,6 +251,8 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
   readonly #fuseWorkingModesService = inject(PlanningFuseWorkingModesService);
   readonly #conditionsService = inject(PlanningConditionsService, { optional: true });
   readonly #lastLoadedActiveSelection = signal<string | null>(null);
+  readonly #lastObservedExecutionState = signal<{ fireTrialId: string; updatedAt: string } | null>(null);
+  #calibryRefreshRequestVersion = 0;
 
   // ── Reactive shot-scoped planning munition components ─────────────────────
   readonly #shotComponentsHandle = injectShotMunitionComponents({
@@ -443,6 +446,29 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
       });
     });
 
+    // Refresh only backend-owned Calibry values when execution state changes
+    // while Acondicionamiento is visible. First state emission seeds baseline.
+    effect(() => {
+      const fireTrialId = this.#store.fireTrialId();
+      const updatedAt = this.#store.executionState()?.updatedAt;
+      const current = fireTrialId && updatedAt ? { fireTrialId, updatedAt } : null;
+      const previous = untracked(() => this.#lastObservedExecutionState());
+
+      untracked(() => this.#lastObservedExecutionState.set(current));
+
+      if (
+        !current ||
+        !previous ||
+        previous.fireTrialId !== current.fireTrialId ||
+        previous.updatedAt === current.updatedAt ||
+        this.activeTab() !== 'acondicionamiento'
+      ) {
+        return;
+      }
+
+      void this.#refreshCalibryConditioning(current.fireTrialId);
+    });
+
     // Auto-seleccionar primer componente disponible cuando cambian las opciones
     effect(() => {
       const options = this.componenteOptions();
@@ -465,48 +491,6 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
         this.#conditionsService?.load(fireTrialId);
       }
     });
-  }
-
-  #patchPlanningIdentificationForComponent(componentId: string | null): void {
-    if (!componentId) return;
-    const currentState = this.#store.munitionIntroduction();
-    const dirtyForShot =
-      currentState.serie && currentState.disparo
-        ? (this.#store.munitionIntroductionDirtyComponentsByShot()[
-            JSON.stringify([currentState.serie, currentState.disparo])
-          ] ?? {})
-        : {};
-    const hadUnsavedDraft = dirtyForShot[componentId] === true;
-
-    const comp = this.#shotComponentsHandle.findComponent(componentId);
-    const planned = comp?.planned;
-    const isSuplemento = comp?.category === 'suplemento' || (comp?.label ?? '').toLowerCase().includes('suplemento');
-    const isCharge =
-      !isSuplemento && (comp?.category === 'carga' || (comp?.label ?? '').toLowerCase().includes('carga'));
-    const isFuse = !isCharge && !isSuplemento && (comp?.isFuse ?? comp?.category?.toLowerCase() === 'espoleta');
-    const conditionsShot = this.currentShotConditions();
-    const plannedMode = isFuse ? (planned?.fuseWorkingModeId ?? conditionsShot?.fuseWorkingModeId ?? null) : null;
-    const plannedGrad = isFuse
-      ? (planned?.fuseMeasurement ?? conditionsShot?.fuseGraduation ?? conditionsShot?.fuseMeasurement ?? null)
-      : null;
-    const plannedLoadingZone = isCharge ? (planned?.loadingZoneValue ?? null) : null;
-    const plannedQuantity = isSuplemento ? (planned?.quantity ?? null) : null;
-
-    const currentIdent = this.#store.munitionIntroduction().identificacion;
-    const patched: MunitionIntroIdentificationState = {
-      ...currentIdent,
-      componente: componentId,
-      denominacion: currentIdent.denominacion ?? planned?.denominationId ?? null,
-      lote: currentIdent.lote ?? planned?.batch ?? null,
-      numeroCliente: currentIdent.numeroCliente ?? planned?.clientNumber ?? null,
-      modoFuncionamiento: isFuse ? (plannedMode ?? currentIdent.modoFuncionamiento) : null,
-      graduacionEspoleta: isFuse ? (plannedGrad ?? currentIdent.graduacionEspoleta) : null,
-      loadingZone: isCharge ? (currentIdent.loadingZone ?? plannedLoadingZone) : null,
-      cantidad: isSuplemento ? (currentIdent.cantidad ?? plannedQuantity) : null,
-    };
-    this.#store.updateMunitionIntroductionIdentification(patched);
-    this.identTab()?.applyData(patched);
-    if (!hadUnsavedDraft) this.#store.acceptCurrentMunitionComponentDraftAsBaseline();
   }
 
   onSerieSelected(serie: string | null): void {
@@ -599,7 +583,6 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
       this.#captureActiveComponentDraft();
     }
     this.#store.selectMunitionComponent(componentId);
-    this.#patchPlanningIdentificationForComponent(componentId);
 
     const stored = this.#store.munitionIntroduction();
     this.identTab()?.applyData(stored.identificacion);
@@ -664,6 +647,7 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
         currentState.weight.componente ??
         this.componenteOptions()[0]?.value ??
         'granada-01';
+      const requestComponentId = resolveMunitionRequestComponentId(componentId, this.componenteOptions());
       const weightDataByBalance = { ...currentState.weightDataByBalance };
       const hasUnassignedWeightData = [
         currentWeightUpdates?.weight,
@@ -687,23 +671,27 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
       const existingComponents = currentState.remoteMunitionResponse?.munitionData ?? [];
       const shotDraftsKey = JSON.stringify([serie, disparo]);
       const componentRequests = new Map<string, ShotMunitionComponentRequest | ShotMunitionComponentResponse>(
-        existingComponents.map((component) => [component.componentId, component]),
+        existingComponents.map((component) => {
+          const requestId = resolveMunitionRequestComponentId(component.componentId, this.componenteOptions());
+          return [requestId, { ...component, componentId: requestId }];
+        }),
       );
       for (const [draftComponentId, draft] of Object.entries(
         this.#store.munitionIntroductionDraftsByShot()[shotDraftsKey] ?? {},
       )) {
         if (this.shotLock.readOnly() && draftComponentId === componentId) continue;
+        const requestDraftComponentId = resolveMunitionRequestComponentId(draftComponentId, this.componenteOptions());
         const mappedDraft = mapMunitionStateToRequest({
-          componentId: draftComponentId,
+          componentId: requestDraftComponentId,
           identificacion: draft.draft.identificacion,
           weightDataByBalance: draft.draft.weightDataByBalance,
           acondicionamiento: draft.draft.acondicionamiento,
         }).components[0];
-        if (mappedDraft) componentRequests.set(draftComponentId, mappedDraft);
+        if (mappedDraft) componentRequests.set(requestDraftComponentId, mappedDraft);
       }
 
       const payload = mapMunitionStateToRequest({
-        componentId,
+        componentId: requestComponentId,
         identificacion: identUpdates,
         weightDataByBalance,
         acondicionamiento: acondUpdates,
@@ -786,7 +774,37 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
     }
   }
 
+  async #refreshCalibryConditioning(fireTrialId: string): Promise<void> {
+    const { serie, disparo } = this.selectorFormModel();
+    const componentId = this.#store.munitionIntroduction().selectedComponentId;
+    if (!serie || !disparo || !componentId) return;
+
+    const selectionKey = this.#selectionKey();
+    const requestVersion = ++this.#calibryRefreshRequestVersion;
+    try {
+      const response = await this.#shotMunitionService.fetchShotMunition(fireTrialId, serie, disparo);
+      if (
+        requestVersion !== this.#calibryRefreshRequestVersion ||
+        this.#store.fireTrialId() !== fireTrialId ||
+        this.#selectionKey() !== selectionKey
+      ) {
+        return;
+      }
+
+      const selectedComponentOption = this.componenteOptions().find((option) => option.value === componentId);
+      const localResponse = mapShotMunitionResponseToLocalComponentIds(response, this.componenteOptions());
+      this.#store.patchMunitionIntroductionCalibryRefresh(
+        localResponse,
+        componentId,
+        selectedComponentOption?.componentId,
+      );
+    } catch {
+      // Keep current values when background refresh fails; normal GET flow owns errors.
+    }
+  }
+
   #syncSelectionToStore(serie: string | null, disparo: string | null): void {
+    this.#calibryRefreshRequestVersion += 1;
     this.#store.updateMunitionIntroductionSelector({
       serie,
       disparo,
@@ -795,54 +813,8 @@ export class MunitionIntroduction extends BaseFormWidgetComponent {
 
   #applyRemoteShotData(response: ShotMunitionResponse, preserveDrafts = false): void {
     const preferredComponent = this.#store.munitionIntroduction().selectedComponentId;
-    this.#store.loadMunitionIntroductionRemoteResponse(response, preferredComponent, preserveDrafts);
-
-    const stored = this.#store.munitionIntroduction();
-    const currentIdent = stored.identificacion;
-    const activeComp = stored.selectedComponentId;
-    const comp = activeComp ? this.#shotComponentsHandle.findComponent(activeComp) : undefined;
-    const planned = comp?.planned;
-    const isSuplemento = comp?.category === 'suplemento' || (comp?.label ?? '').toLowerCase().includes('suplemento');
-    const isCharge =
-      !isSuplemento && (comp?.category === 'carga' || (comp?.label ?? '').toLowerCase().includes('carga'));
-    const isFuse = !isCharge && !isSuplemento && (comp?.isFuse ?? comp?.category?.toLowerCase() === 'espoleta');
-    const conditionsShot = this.currentShotConditions();
-    const plannedMode = isFuse ? (planned?.fuseWorkingModeId ?? conditionsShot?.fuseWorkingModeId ?? null) : null;
-    const plannedGrad = isFuse
-      ? (planned?.fuseMeasurement ?? conditionsShot?.fuseGraduation ?? conditionsShot?.fuseMeasurement ?? null)
-      : null;
-    const plannedLoadingZone = isCharge ? (planned?.loadingZoneValue ?? null) : null;
-    const plannedQuantity = isSuplemento ? (planned?.quantity ?? null) : null;
-
-    if (
-      planned ||
-      plannedMode !== null ||
-      plannedGrad !== null ||
-      plannedLoadingZone !== null ||
-      plannedQuantity !== null
-    ) {
-      const patched: MunitionIntroIdentificationState = {
-        ...currentIdent,
-        denominacion: currentIdent.denominacion || (planned?.denominationId ?? null),
-        lote: currentIdent.lote || (planned?.batch ?? null),
-        numeroCliente: currentIdent.numeroCliente || (planned?.clientNumber ?? null),
-        modoFuncionamiento: isFuse ? (plannedMode ?? currentIdent.modoFuncionamiento) : null,
-        graduacionEspoleta: isFuse ? (plannedGrad ?? currentIdent.graduacionEspoleta) : null,
-        loadingZone: isCharge ? currentIdent.loadingZone || plannedLoadingZone : null,
-        cantidad: isSuplemento ? (currentIdent.cantidad ?? plannedQuantity) : null,
-      };
-      if (
-        patched.denominacion !== currentIdent.denominacion ||
-        patched.lote !== currentIdent.lote ||
-        patched.numeroCliente !== currentIdent.numeroCliente ||
-        patched.modoFuncionamiento !== currentIdent.modoFuncionamiento ||
-        patched.graduacionEspoleta !== currentIdent.graduacionEspoleta ||
-        patched.loadingZone !== currentIdent.loadingZone ||
-        patched.cantidad !== currentIdent.cantidad
-      ) {
-        this.#store.updateMunitionIntroductionIdentification(patched);
-      }
-    }
+    const localResponse = mapShotMunitionResponseToLocalComponentIds(response, this.componenteOptions());
+    this.#store.loadMunitionIntroductionRemoteResponse(localResponse, preferredComponent, preserveDrafts);
 
     const finalStored = this.#store.munitionIntroduction();
     this.identTab()?.applyData(finalStored.identificacion);

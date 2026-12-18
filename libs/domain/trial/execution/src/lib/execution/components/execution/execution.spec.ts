@@ -424,7 +424,7 @@ describe('Execution', () => {
     expect(screen.getByText('034A/25')).toBeInTheDocument();
     expect(screen.getByText('Cliente: RHEINMETALL EXPAL MUNITIONS')).toBeInTheDocument();
     expect(screen.getByText('Proyectil de 155 mm SMK RP ERG2A1')).toBeInTheDocument();
-    expect(screen.getByText('En curso')).toBeInTheDocument();
+    expect(screen.getByText('UTILS_TRIALS.TRIAL_STATUS.IN_PROGRESS')).toBeInTheDocument();
   });
 
   it('shows active shot history with the widget status badge', async () => {

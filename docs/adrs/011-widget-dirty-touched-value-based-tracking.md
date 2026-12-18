@@ -87,7 +87,7 @@ readonly #selectionGuard = createSelectionGuard(() => this.#selectorKey());
 async #loadSelectedShotData(): Promise<void> {
   const selectionKey = this.#selectorKey();
   const ticket = this.#selectionGuard.begin();
-  const response = await this.#executionService.fetchShot...(fireTrialId, serie, disparo);
+  const response = await this.#shotService.fetchShot...(fireTrialId, serie, disparo);
   if (!ticket.isFresh(selectionKey)) return; // respuesta stale — descartar
   // aplicar datos + syncSnapshot()
 }

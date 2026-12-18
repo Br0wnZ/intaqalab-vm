@@ -32,7 +32,7 @@ Se adopta una **arquitectura desacoplada en dos capas de estado** con sincroniza
 
 - `withEquipmentSelector` gestiona las asignaciones confirmadas en la store raíz de ejecución.
 - La fachada de la página (`ExecutionPageFacadeService`) recibe el evento de cierre del diálogo e invoca `store.updateEquipmentSelections(equipments)`.
-- `updateEquipmentSelections` realiza la mutación `PUT /equipment-selection` a través de `ExecutionService` y actualiza inmediatamente el estado local (`patchState`) para evitar esperas en la UI.
+- `updateEquipmentSelections` realiza la mutación `PUT /equipment-selection` mediante el servicio granular `EquipmentSelectionService` de `data-access/execution/equipment/` y actualiza inmediatamente el estado local (`patchState`) para evitar esperas en la UI (ADR-025).
 - Un `effect` escucha el estado del recurso `updateEquipmentSelectorResource`: al transicionar a `resolved`, re-ejecuta `getEquipmentSelector(fireTrialId)` para garantizar coherencia con el backend.
 - El store expone `equipmentSelector().selections` (array plano para filtrado rápido por `series`/`disparos`/`categoryId`) y `equipmentSelector().equipments` (array agrupado).
 

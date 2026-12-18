@@ -30,7 +30,7 @@ Se establece el principio de **Progressive Disclosure (Arquitectura de Contexto 
 2. **Segregación Modular en `references/`:**
    Todo código fuente extenso, plantillas completas de componentes/servicios/mappers, especificaciones de tests y fixtures se extraen a ficheros dedicados en la subcarpeta `references/` de la respectiva skill.
    - En `widget-service-integration/`:
-     - `references/01-service-and-models.md`: Endpoints Swagger, modelos TS y métodos en `ExecutionService`.
+     - `references/01-service-and-models.md`: Endpoints OpenAPI, modelos TS y servicios granulares bajo `data-access/execution/` (ADR-025); no añadir métodos a `ExecutionService` deprecated.
      - `references/02-feature-store.md`: Modelos de estado (`execution-state.models.ts`) y composición de feature store (`with<Widget>.ts`).
      - `references/03-bidirectional-mapper.md`: Lógica `mapRemoteToState`, `mapStateToRequest` y resolución de IDs.
      - `references/04-parent-widget-and-tabs.md`: Implementación del widget padre (`BaseFormWidgetComponent`), tabs hijas, dirty tracking y save flows.

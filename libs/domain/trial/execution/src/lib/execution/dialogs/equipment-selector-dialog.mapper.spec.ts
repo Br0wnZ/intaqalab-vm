@@ -267,6 +267,48 @@ describe('equipment row validation', () => {
   });
 });
 
+describe('conditioning munition assignment', () => {
+  it('round-trips the planned munition denomination with the climatic chamber', () => {
+    const groups = [
+      {
+        measurementGroup: EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO,
+        selections: [
+          {
+            equipmentItemId: 572,
+            categoryId: EquipmentTypeEnum.CLIMATIC_CHAMBER,
+            munitionDenominationId: 'conditioning-denomination',
+            magnitude: null,
+            channel: null,
+            seriesIds: ['s1'],
+            shotIds: ['d1'],
+          },
+        ],
+      },
+    ];
+
+    const states = hydrateFromInitialEquipments(apiToDialogFormat(groups));
+    const row = states[EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO]?.rows[0];
+    if (!row) throw new Error('Conditioning equipment row missing');
+
+    expect(row.fieldValues).toEqual({ camara: '572', municion: 'conditioning-denomination' });
+    expect(dialogStatesToApiFormat(states)).toEqual([
+      {
+        id: EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO,
+        selections: [
+          {
+            itemId: '572',
+            categoryId: EquipmentTypeEnum.CLIMATIC_CHAMBER,
+            munitionDenominationId: 'conditioning-denomination',
+            channel: null,
+            series: ['s1'],
+            disparos: ['d1'],
+          },
+        ],
+      },
+    ]);
+  });
+});
+
 describe('weight balance limit', () => {
   it('allows at most four distinct balances for each series and shot', () => {
     const makeRows = (balances: string[], shotId = 'd1') => ({

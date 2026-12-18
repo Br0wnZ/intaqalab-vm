@@ -1,5 +1,7 @@
 import type { TemperatureUnitEnum, TimeUnitEnum, WeightUnitEnum } from '@intaqalab/models';
 
+import type { CalibryCalculation } from './execution-runtime.models';
+
 /**
  * Datos de identificación de un componente de munición para un disparo.
  */
@@ -12,13 +14,12 @@ export interface ShotMunitionIdentificationData {
   fuseGraduationUnit?: TimeUnitEnum | null;
   loadingZone?: string | null;
   modules?: number | null;
-  quantity?: number | null;
   observations?: string | null;
 }
 
 /** Datos de identificación serializados para el PUT de un componente. */
 export interface ShotMunitionIdentificationRequestData extends Omit<ShotMunitionIdentificationData, 'denominationId'> {
-  denominationId?: number | null;
+  denominationId?: string | null;
 }
 
 /**
@@ -48,6 +49,8 @@ export interface ShotMunitionWeightDataResponse extends ShotMunitionWeightData {
  */
 export interface ShotMunitionConditioningData {
   climaticChamberId?: number | null;
+  temperature?: number | null;
+  temperatureUnit?: TemperatureUnitEnum | null;
   chamberEntryDateTime?: string | null;
   chamberExitDateTime?: string | null;
   observations?: string | null;
@@ -57,8 +60,7 @@ export interface ShotMunitionConditioningData {
  * Datos de acondicionamiento de un componente de munición para un disparo (Response).
  */
 export interface ShotMunitionConditioningDataResponse extends ShotMunitionConditioningData {
-  temperature?: number | null;
-  temperatureUnit?: TemperatureUnitEnum | null;
+  temperatureReadOnly?: boolean;
   programmedTemperature?: number | null;
   programmedTemperatureUnit?: TemperatureUnitEnum | null;
   chamberTime?: string | null;
@@ -97,6 +99,7 @@ export interface ShotMunitionRequest {
  * Response body para GET / PUT /execution/munitions/series/{seriesId}/shots/{shotId} (Widget 20).
  */
 export interface ShotMunitionResponse {
+  calibryCalculation?: CalibryCalculation;
   munitionData: ShotMunitionComponentResponse[];
 }
 export interface MunitionConditioningBulkConfigurationItem {

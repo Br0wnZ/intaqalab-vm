@@ -71,6 +71,7 @@ const initialState: MunitionIntroductionSlice = {
     estadoDisparo: 'EN_CURSO',
     selectedComponentId: null,
     remoteMunitionResponse: null,
+    calibryCalculation: null,
     identificacion: {
       componente: null,
       denominacion: null,
@@ -94,6 +95,8 @@ const initialState: MunitionIntroductionSlice = {
       fechaHoraEntrada: null,
       fechaHoraSalida: null,
       temperatura: 20,
+      temperaturaUnit: null,
+      temperaturaReadOnly: null,
       temperaturaCorregida: null,
       observaciones: null,
     },
@@ -490,6 +493,7 @@ export function withMunitionIntroduction() {
                 ...state.munitionIntroduction,
                 selectedComponentId: targetComponentId,
                 remoteMunitionResponse: response,
+                calibryCalculation: response.calibryCalculation ?? null,
                 identificacion: targetDraft?.identificacion ?? state.munitionIntroduction.identificacion,
                 weight: {
                   ...initialWeightState,
@@ -499,6 +503,107 @@ export function withMunitionIntroduction() {
                 },
                 weightDataByBalance: targetDraft?.weightDataByBalance ?? {},
                 acondicionamiento: targetDraft?.acondicionamiento ?? state.munitionIntroduction.acondicionamiento,
+              },
+            };
+          });
+        },
+
+        /**
+         * Applies only Calibry-owned fields from a refresh GET, leaving editable
+         * munition values and their dirty state untouched.
+         */
+        patchMunitionIntroductionCalibryRefresh(
+          response: ShotMunitionResponse,
+          componentId: string | null,
+          remoteComponentId?: string,
+        ): void {
+          patchState(store, (state) => {
+            const current = state.munitionIntroduction;
+            const singleComponentFallback = Boolean(componentId) && response.munitionData.length === 1;
+            const refreshedComponent = componentId
+              ? (response.munitionData.find(
+                  (component) => component.componentId === componentId || component.componentId === remoteComponentId,
+                ) ?? (singleComponentFallback ? response.munitionData[0] : undefined))
+              : undefined;
+            const refreshedConditioning = refreshedComponent?.conditioningData;
+            const hasProgrammedTemperature = refreshedConditioning?.programmedTemperature !== undefined;
+            const programmedTemperature = refreshedConditioning?.programmedTemperature;
+            const shotKey = munitionShotKey(current.serie, current.disparo);
+            const componentDrafts = state.munitionIntroductionDraftsByShot[shotKey] ?? {};
+            const updatedComponentDrafts = { ...componentDrafts };
+            let hasUpdatedComponentDraft = false;
+            for (const refreshed of response.munitionData) {
+              const temperature = refreshed.conditioningData?.programmedTemperature;
+              const draftComponentId = componentDrafts[refreshed.componentId]
+                ? refreshed.componentId
+                : singleComponentFallback || refreshed.componentId === remoteComponentId
+                  ? componentId
+                  : null;
+              const existingDraft = draftComponentId ? componentDrafts[draftComponentId] : undefined;
+              if (temperature === undefined || !existingDraft) continue;
+
+              const patchDraftValues = (values: MunitionDraftValues): MunitionDraftValues => ({
+                ...values,
+                acondicionamiento: {
+                  ...values.acondicionamiento,
+                  temperaturaCorregida: temperature,
+                },
+              });
+              updatedComponentDrafts[draftComponentId] = {
+                draft: patchDraftValues(existingDraft.draft),
+                baseline: existingDraft.baseline ? patchDraftValues(existingDraft.baseline) : null,
+              };
+              hasUpdatedComponentDraft = true;
+            }
+            const munitionIntroductionDraftsByShot = hasUpdatedComponentDraft
+              ? {
+                  ...state.munitionIntroductionDraftsByShot,
+                  [shotKey]: updatedComponentDrafts,
+                }
+              : state.munitionIntroductionDraftsByShot;
+
+            const remoteMunitionResponse = current.remoteMunitionResponse
+              ? {
+                  ...current.remoteMunitionResponse,
+                  ...(response.calibryCalculation !== undefined
+                    ? { calibryCalculation: response.calibryCalculation }
+                    : {}),
+                  munitionData: current.remoteMunitionResponse.munitionData.map((component) => {
+                    const refreshed =
+                      response.munitionData.find((candidate) => candidate.componentId === component.componentId) ??
+                      (singleComponentFallback &&
+                      (component.componentId === componentId ||
+                        component.componentId === remoteComponentId ||
+                        current.remoteMunitionResponse?.munitionData.length === 1)
+                        ? response.munitionData[0]
+                        : undefined);
+                    const temperature = refreshed?.conditioningData?.programmedTemperature;
+                    if (temperature === undefined) return component;
+                    return {
+                      ...component,
+                      conditioningData: {
+                        ...(component.conditioningData ?? {}),
+                        programmedTemperature: temperature,
+                      },
+                    };
+                  }),
+                }
+              : response;
+
+            return {
+              munitionIntroductionDraftsByShot,
+              munitionIntroduction: {
+                ...current,
+                remoteMunitionResponse,
+                calibryCalculation: response.calibryCalculation ?? current.calibryCalculation,
+                ...(hasProgrammedTemperature && componentId === current.selectedComponentId
+                  ? {
+                      acondicionamiento: {
+                        ...current.acondicionamiento,
+                        temperaturaCorregida: programmedTemperature ?? null,
+                      },
+                    }
+                  : {}),
               },
             };
           });

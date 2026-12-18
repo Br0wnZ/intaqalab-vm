@@ -169,6 +169,7 @@ describe('planning-munition.normalizer', () => {
 
       expect(cfg.subComponents).toHaveLength(1);
       const sub = cfg.subComponents[0];
+      expect(sub.id).toBe('comp-01');
       expect(sub.componentTypeId).toBe('type-espoleta');
       expect(sub.label).toBe('Espoleta 4AP');
       expect(sub.denominationId).toBe('den-esp');

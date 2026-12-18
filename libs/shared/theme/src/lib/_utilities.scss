@@ -194,3 +194,68 @@
 .inta-bg-white {
   background-color: var(--inta-bg-white);
 }
+
+// -----------------------------------------------------------------------------
+// ESTADO DE CÁLCULO CALIBRY (ADR-033)
+// mat-form-field[data-calibry-state] lo fija la directiva `intaCalibryStatus`.
+// Sin atributo (cálculo no iniciado) ⇒ estilo Material por defecto.
+// -----------------------------------------------------------------------------
+@keyframes inta-calibry-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@mixin inta-calibry-state($color) {
+  --mat-form-field-outlined-outline-color: #{$color};
+  --mat-form-field-outlined-hover-outline-color: #{$color};
+  --mat-form-field-outlined-outline-width: 2px;
+}
+
+.mat-mdc-form-field[data-calibry-state] {
+  .mdc-notched-outline {
+    transition: opacity 150ms ease;
+  }
+}
+
+.mat-mdc-form-field[data-calibry-state='no-data'] {
+  @include inta-calibry-state(#cbd5e1);
+}
+
+.mat-mdc-form-field[data-calibry-state='pending'] {
+  @include inta-calibry-state(var(--inta-warning));
+
+  input {
+    opacity: 0.6; // valor posiblemente obsoleto
+  }
+}
+
+.mat-mdc-form-field[data-calibry-state='calculating'] {
+  @include inta-calibry-state(var(--inta-button));
+
+  input {
+    opacity: 0.6;
+  }
+
+  .mdc-notched-outline {
+    animation: inta-calibry-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+.mat-mdc-form-field[data-calibry-state='up-to-date'] {
+  @include inta-calibry-state(var(--inta-success));
+}
+
+.mat-mdc-form-field[data-calibry-state='error'] {
+  @include inta-calibry-state(var(--inta-error));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mat-mdc-form-field[data-calibry-state='calculating'] .mdc-notched-outline {
+    animation: none;
+  }
+}

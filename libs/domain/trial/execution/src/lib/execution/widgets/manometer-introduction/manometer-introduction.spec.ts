@@ -436,6 +436,7 @@ describe('ManometerIntroduction', () => {
     expect(fixture.componentInstance['calibryStatusLabel']()).toBe(
       'TRIAL_EXECUTION.WIDGETS.SEGUIMIENTO.CALIBRY_STATUS_UP_TO_DATE',
     );
+    expect(fixture.componentInstance['calibryStatus']()).toBe('UP_TO_DATE');
   });
 
   it('restores Calibry outputs when revisiting a shot with unchanged manometer inputs', async () => {

@@ -1,13 +1,25 @@
 ---
 name: widget-service-integration
-version: 1.5.7
-last-updated: 2026-12-15
+version: 1.6.1
+last-updated: 2026-12-18
 description: Integrates INTAQALAB execution widgets with APIs and stores, including series and shot selectors and load/save flows.
 argument-hint: "Número de widget y nombre (ej: '20 — Munition Introduction'). Opcionalmente, ruta del JSON de Swagger."
 tools: [read, edit, search, execute, todo, agent]
 ---
 
 # Widget Service Integration — Intaqalab Standard
+
+## Cuándo activarla y con qué combinarla
+
+Actívala al crear/modificar widget de ejecución que lee o guarda API, mapea DTOs, cambia selección/tab, conserva borradores, agrega mocks o corrige persistencia. Antes de implementar, lee [`docs/EXECUTION_WIDGETS_HANDOVER.md`](../../../docs/EXECUTION_WIDGETS_HANDOVER.md) y skill `execution-domain-expert`.
+
+- Si cambia SignalStore: combinar con `signalstore-expert`.
+- Si cambia HTTP/query trigger: combinar con `signal-trigger-pattern`.
+- Si cambia UI/load/error/i18n/números: combinar con `ui-design-engineer`, `view-state-pattern`, `i18n-expert` o `numeric-input-constraints` según alcance.
+- Si cambia contrato OpenAPI/mock/tests: añadir `swagger-api-architect`, `mock-server-expert` o `angular-testing-expert` según alcance.
+- Si cambia lifecycle/read-only: ADR-032 manda; nunca derivar policy desde labels ni resolverla solo en template.
+
+Prompt mínimo válido: `Widget 20: agrega campo de acondicionamiento`. Investigar contrato, hermanos, store, mapper, mocks y tests antes de pedir más detalle.
 
 Patrón canónico para conectar un widget del execution grid a sus endpoints GET y PUT de la API.
 Referencia de producción: **Widget 20 — `MunitionIntroduction`**.
@@ -71,6 +83,12 @@ Sigue cada paso consultando su guía de referencia correspondiente:
 - [ ] **Paso 9 — Tests Vitest + ATL**: Verifica el widget padre con testing harness usando `provideTranslateService()`, cero `NoopAnimationsModule`/`provideNoopAnimations()`, y mockeando `Shot<Resource>Service` (NUNCA `ExecutionService`). Prueba estados globales read-only con y sin disparo seleccionado, además de los locks de disparo/histórico. En W3, prueba selectors browse-only para los estados documentados, botones de selección/fuego y `canRegisterNewShots`. Guía: [references/06-vitest-testing.md](references/06-vitest-testing.md).
 
 ---
+
+## 🎨 Feedback de estado Calibry en outputs readonly (ADR-033)
+
+- Si el widget muestra salidas readonly calculadas por Calibry: expón `calibryStatus` (`computed`) desde el store y aplica `[intaCalibryStatus]` al `mat-form-field` de cada salida.
+- Sin estado ⇒ sin estilo. Refrescos parciales conservan `calibryCalculation`; no lo pongas a `undefined`.
+- No añadas switches de clases de borde por widget; los colores están en `_utilities.scss`.
 
 ## 🚫 Anti-patrones Críticos
 

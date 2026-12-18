@@ -178,8 +178,8 @@ export type EquipmentItemSelectionEntry = EquipmentItemSelection;
                             "
                             [id]="'equipment-' + selectedTagId() + '-' + row.rowId + '-' + field.key"
                             [disabled]="
-                              field.sourceCategoryId === 'municion' ||
-                              (field.sourceCategoryId === munitionCategoryId && selectedTagId() !== weightTagId) ||
+                              (field.sourceCategoryId === munitionCategoryId &&
+                                !isMunitionFieldEnabled(selectedTagId())) ||
                               (field.sourceCategoryId === 'magnitud' && !isMagnitudeFieldEnabled(selectedTagId()))
                             "
                             [value]="getFieldValue(row.rowId, field.key)"
@@ -330,6 +330,7 @@ export class EquipmentSelectorDialog {
   readonly selectAllSeriesValue = SELECT_ALL_SERIES_VALUE;
   readonly lengthTagId = EquipmentMagnitudeTagEnum.LONGITUD;
   readonly weightTagId = EquipmentMagnitudeTagEnum.PESOS;
+  readonly conditioningTagId = EquipmentMagnitudeTagEnum.ACONDICIONAMIENTO;
   readonly munitionCategoryId = EquipmentTypeEnum.MUNITION;
 
   // ── View State Signals ────────────────────────────────────────────────────────
@@ -362,6 +363,10 @@ export class EquipmentSelectorDialog {
       tagId === EquipmentMagnitudeTagEnum.VIDEO_AV ||
       tagId === EquipmentMagnitudeTagEnum.VIDEO_C
     );
+  }
+
+  isMunitionFieldEnabled(tagId: string): boolean {
+    return tagId === this.weightTagId || tagId === this.conditioningTagId;
   }
 
   getItemsByCategory(
